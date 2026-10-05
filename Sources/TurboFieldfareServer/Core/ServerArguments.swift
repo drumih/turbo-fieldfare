@@ -54,7 +54,7 @@ public struct ServerArguments: Equatable, Sendable {
       --rdadvise <s>             Read-advice policy: off, default, bounded, or adaptive
                                  (default off).
       --early-expert-read <s>    Prefetch predicted next-layer expert weights:
-                                 off or router (default off).
+                                 off, router or fitted (default off).
       --help                     Show this help.
     """
 
@@ -208,7 +208,7 @@ public struct ServerArguments: Equatable, Sendable {
             case "--early-expert-read":
                 guard let parsed = RuntimeEarlyExpertRead(rawValue: value) else {
                     throw ServerArgumentError.invalid(
-                        "--early-expert-read must be off or router")
+                        "--early-expert-read must be off, router, or fitted")
                 }
                 earlyExpertRead = parsed
             default:

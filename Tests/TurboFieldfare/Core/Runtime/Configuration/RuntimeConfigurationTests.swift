@@ -16,6 +16,7 @@ import Testing
         #expect(runtime.earlyExpertRead == .off)
         #expect(RuntimeConfiguration().earlyExpertRead == .off)
         #expect(RuntimeConfiguration(earlyExpertRead: .router).earlyExpertRead == .router)
+        #expect(RuntimeConfiguration(earlyExpertRead: .fitted).earlyExpertRead == .fitted)
     }
 
     @Test func retainedControlsReachTypedRuntime() {

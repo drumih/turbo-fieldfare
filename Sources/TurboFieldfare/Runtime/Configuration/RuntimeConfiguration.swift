@@ -20,10 +20,13 @@ public enum RuntimeExpertCachePolicy: String, Codable, Sendable {
 }
 
 /// What scores the next layer's experts for the decode early read, or `off`.
-/// `router` uses the next layer's own router. See `NextLayerExpertPrefetcher`.
+/// `router` uses the next layer's own router; `fitted` uses the fitted guess
+/// the runtime ships for this model, or the router for a model it ships none
+/// for. See `NextLayerExpertPrefetcher`.
 public enum RuntimeEarlyExpertRead: String, Codable, Sendable, CaseIterable {
     case off
     case router
+    case fitted
 }
 
 public struct RuntimeConfiguration: Sendable, Equatable {

@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 
 /// Counts for the next-layer early read, summed over decode forwards.
 public struct EarlyExpertReadStats: Sendable, Equatable {
@@ -25,8 +26,9 @@ public struct EarlyExpertReadStats: Sendable, Equatable {
 /// storage would otherwise sit idle. Off by default;
 /// `RuntimeConfiguration.earlyExpertRead` explicitly enables it.
 ///
-/// Per layer L < last: cb1(L) also scores layer L+1's experts with L+1's router
-/// over L's router input. After L's own reads finish, the best-scoring experts
+/// Per layer L < last: cb1(L) also scores layer L+1's experts over L's router
+/// input, with the fitted guess the runtime ships for this model
+/// (`NextLayerGuessWeights`) or else with L+1's own router. After L's own reads finish, the best-scoring experts
 /// that L+1's cache does not hold are read, best first, into staging buffers
 /// outside every slot. Each one L+1's plan then misses has its staging buffer
 /// swapped into the slot the plan assigned to it and its read skipped; the rest
@@ -64,17 +66,29 @@ final class NextLayerExpertPrefetcher: @unchecked Sendable {
     // Keep this existing Dispatch boundary until the reader gains an owned
     // Sendable destination type; no actor hop belongs in the layer hot path.
     private let readEarly: @Sendable (PreadExpertStreamer, Int, UnsafeMutableRawPointer) throws -> Void
+    /// The fitted guess, or nil to score with the next layer's own router.
+    let guessWeights: NextLayerGuessWeights?
 
     /// Early reads per layer.
     var readsPerLayer: Int { staging.count }
 
-    convenience init(model: Model,
+    /// `guess` `.fitted` loads the guess the runtime ships for this model, or
+    /// falls back to the router when it ships none.
+    convenience init(model: Model, guess: RuntimeEarlyExpertRead, device: MTLDevice,
                      environment: [String: String] = ProcessInfo.processInfo.environment) throws {
-        try self.init(streamer: model.routedExpertStreamer(layer: 0), environment: environment)
+        let config = model.config
+        let guessWeights = guess == .fitted
+            ? try NextLayerGuessWeights.bundled(
+                sourceSnapshotHash: model.sourceSnapshotHash, numLayers: config.numLayers,
+                numExperts: config.numExperts, hiddenSize: config.hiddenSize, device: device)
+            : nil
+        try self.init(streamer: model.routedExpertStreamer(layer: 0),
+                      guessWeights: guessWeights, environment: environment)
     }
 
     /// Narrow injection for synthetic-file tests; production uses the real reader.
     init(streamer: PreadExpertStreamer,
+         guessWeights: NextLayerGuessWeights? = nil,
          environment: [String: String] = ProcessInfo.processInfo.environment,
          readEarly: @escaping @Sendable (PreadExpertStreamer, Int, UnsafeMutableRawPointer) throws -> Void = {
              try $0.readEarly(expert: $1, into: $2)
@@ -82,7 +96,11 @@ final class NextLayerExpertPrefetcher: @unchecked Sendable {
         let count = Self.readsPerLayer(environment: environment)
         staging = try (0..<count).map { _ in try streamer.makeStagingBuffer() }
         self.readEarly = readEarly
+        self.guessWeights = guessWeights
     }
+
+    /// Which guess scores the next layer, `fitted` or `router`.
+    var guess: RuntimeEarlyExpertRead { guessWeights == nil ? .router : .fitted }
 
     deinit {
         // A read may still be filling a staging buffer, which is freed with

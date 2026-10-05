@@ -156,7 +156,7 @@ extension Args {
                                  picks the smallest size that covers the prompt.
       --rdadvise <s>             Read-advice policy: off, default, bounded, or adaptive (default off).
       --early-expert-read <s>    Prefetch predicted next-layer expert weights:
-                                 off or router (default off).
+                                 off, router or fitted (default off).
       --help                     Show this message.
     """
 
