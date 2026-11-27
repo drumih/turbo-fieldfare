@@ -55,7 +55,9 @@ changes. **Last run** shows the loaded setting, which
 can differ from a switch awaiting reload. CLI runs print `[early-read ...]`
 when enabled. `TURBO_FIELDFARE_EARLY_EXPERT_READS=2` (maximum 8) adds one
 3.36 MB stage per extra read. See the
-[off/router comparison](COMMUNITY_BENCHMARKS.md#optional-speculative-prefetch-comparison).
+[off/router/fitted comparison](COMMUNITY_BENCHMARKS.md#optional-speculative-prefetch-comparison).
+How the fitted guess is built, and how to rebuild it, is in
+[`Scripts/next-layer-guess/`](../Scripts/next-layer-guess/README.md).
 
 ### macOS interactivity mitigation
 

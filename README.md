@@ -195,6 +195,8 @@ runtime options. See [Runtime controls](docs/RUNTIME_CONTROLS.md) for details
 and defaults.
 
 **Expert prefetch** is off by default. Enable it in Runtime, then reload the model.
+Its **Prediction** picks Router, the next layer's own router, or Fitted, a
+correction to it fitted for this model.
 
 Use **Settings → Text Size** to enlarge conversation and message-editor text
 from 100% to 200%. Changes apply immediately and are remembered across launches.

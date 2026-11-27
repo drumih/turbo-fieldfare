@@ -44,3 +44,9 @@ and `fitted` (the share of single prefetches the next layer then missed, as
 `[early-read …]` reports it), and writes the file with its SHA-256. To ship a
 file, copy it into `Sources/TurboFieldfare/NextLayerGuess/` and add an
 `index.json` entry with the model's `sourceSnapshotHash` and that SHA-256.
+
+On the 8 GB M1 MacBook Air that fitted it, these commands at this revision
+reproduce the shipped file byte for byte (SHA-256 `b1824244…dc3dcd`) in
+about 27 minutes of collection and 20 seconds of fitting, with held-out
+precision 0.705 for `router` and 0.848 for `fitted` at 16 slots. Another Mac
+may generate slightly different text and so fit a slightly different file.
