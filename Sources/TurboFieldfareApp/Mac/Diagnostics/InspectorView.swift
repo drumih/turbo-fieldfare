@@ -395,6 +395,21 @@ struct InspectorView: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier(.inspectorExpertPrefetch)
                 .help("Read predicted experts ahead during generation. Reload the model to apply changes.")
+            LabeledContent("Prediction") {
+                Picker("Prediction", selection: Binding(
+                    get: { model.runtimeOptions.expertPrefetchGuess },
+                    set: { model.setExpertPrefetchGuess($0) })) {
+                    ForEach(AppExpertPrefetchGuess.allCases) { guess in
+                        Text(guess.label).tag(guess)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(.inspectorExpertPrefetchGuess)
+                .help("Router uses the next layer's own router. Fitted adds a correction fitted for this model, which predicts more experts correctly. Reload the model to apply changes.")
+            }
+            .disabled(!model.runtimeOptions.expertPrefetchEnabled)
             Text("Expert prefetch can speed up generation on devices with less RAM, but may slow it down on devices with more RAM.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

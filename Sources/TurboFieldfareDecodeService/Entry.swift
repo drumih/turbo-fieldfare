@@ -433,6 +433,11 @@ enum DecodeServiceError: Error, CustomStringConvertible {
             throw AppInferenceError.invalidRequest(
                 "unknown model verification \(options.modelVerification)")
         }
+        guard let expertPrefetchGuess = AppExpertPrefetchGuess(
+            rawValue: options.expertPrefetchGuess) else {
+            throw AppInferenceError.invalidRequest(
+                "unknown expert prefetch guess \(options.expertPrefetchGuess)")
+        }
         // An unknown policy is a request for behaviour that does not exist;
         // absent means the shipped default.
         guard let visionResidencyPolicy = VisionResidencyPolicy(
@@ -446,6 +451,7 @@ enum DecodeServiceError: Error, CustomStringConvertible {
             expertCachePolicy: cachePolicy,
             prefillEnabled: options.prefillEnabled,
             expertPrefetchEnabled: options.expertPrefetchEnabled,
+            expertPrefetchGuess: expertPrefetchGuess,
             prefillChunkTokens: options.prefillChunkTokens,
             rdadvisePolicy: rdadvisePolicy,
             modelVerification: modelVerification,

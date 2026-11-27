@@ -77,6 +77,7 @@ import TurboFieldfare
         value = base; value.expertCachePolicy = .lru; variants.append(value)
         value = base; value.rdadvisePolicy = .bounded; variants.append(value)
         value = base; value.expertPrefetchEnabled.toggle(); variants.append(value)
+        value = base; value.expertPrefetchGuess = .fitted; variants.append(value)
         value = base; value.modelVerification = .trustedInstall; variants.append(value)
 
         for variant in variants {
@@ -102,6 +103,19 @@ import TurboFieldfare
             maxContextTokens: 4096,
             options: value) == baseline)
     }
+    @Test func expertPrefetchGuessResolvesOnlyWhenPrefetchIsOn() throws {
+        #expect(AppRuntimeOptions().expertPrefetchGuess == .router)
+        let fitted = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: .fitted)
+        #expect(try fitted.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .fitted)
+        #expect(fitted.resultSummary.contains("expert prefetch fitted"))
+        let fittedOff = AppRuntimeOptions(expertPrefetchEnabled: false, expertPrefetchGuess: .fitted)
+        #expect(try fittedOff.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .off)
+        #expect(fittedOff.resultSummary.contains("expert prefetch off"))
+        let key = AppLoadedRuntimeKey(modelDirectory: URL(fileURLWithPath: "/tmp/m.gturbo"),
+                                      maxContextTokens: 4096, options: fitted)
+        #expect(key.options(prefillEnabled: true, prefillChunkTokens: 64).expertPrefetchGuess == .fitted)
+    }
+
     @Test func expertPrefetchResolvesExistingModeAndLoadedOptions() throws {
         let on = AppRuntimeOptions(expertPrefetchEnabled: true)
         #expect(!AppRuntimeOptions().expertPrefetchEnabled)

@@ -31,6 +31,50 @@ import Testing
         }
     }
 
+    @MainActor
+    @Test(arguments: AppExpertPrefetchGuess.allCases)
+    func expertPrefetchGuessSurvivesRelaunch(_ guess: AppExpertPrefetchGuess) throws {
+        let root = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = AppDataLocation.settingsURL(in: root)
+        try MacAppSettingsFileStore.save(.init(expertPrefetchEnabled: true), at: file)
+        let model = AppModel(appDataDirectory: root,
+                             environment: ["TURBO_FIELDFARE_APP_DATA_PATH": root.path],
+                             client: MockLifecycleInferenceClient(), settingsPersistenceEnabled: true)
+        #expect(model.runtimeOptions.expertPrefetchGuess == .router)
+        model.setExpertPrefetchGuess(guess)
+        #expect(try MacAppSettingsFileStore.load(at: file)?.expertPrefetchGuess == guess)
+        let relaunched = AppModel(appDataDirectory: root,
+                                  environment: ["TURBO_FIELDFARE_APP_DATA_PATH": root.path],
+                                  client: MockLifecycleInferenceClient(), settingsPersistenceEnabled: true)
+        #expect(relaunched.runtimeOptions.expertPrefetchGuess == guess)
+        #expect(relaunched.runtimeOptions.expertPrefetchEnabled)
+    }
+
+    @Test func settingsWithoutExpertPrefetchGuessKeepTheRouter() throws {
+        let encoded = try JSONEncoder().encode(MacAppSettings(expertPrefetchEnabled: true))
+        var object = try #require(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object.removeValue(forKey: "expertPrefetchGuess")
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let settings = try JSONDecoder().decode(MacAppSettings.self, from: data)
+        #expect(settings.expertPrefetchEnabled)
+        #expect(settings.expertPrefetchGuess == .router)
+    }
+
+    @Test(arguments: ["null", "1", "\"off\"", "\"Fitted\"", "{}"])
+    func invalidExpertPrefetchGuessIsRejected(_ value: String) throws {
+        let encoded = try JSONEncoder().encode(MacAppSettings())
+        var object = try #require(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object["expertPrefetchGuess"] = try JSONSerialization.jsonObject(
+            with: Data(value.utf8), options: .fragmentsAllowed)
+        let data = try JSONSerialization.data(withJSONObject: object)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(MacAppSettings.self, from: data)
+        }
+    }
+
     @Test func settingsFileLivesBesideModelDirectory() {
         let model = URL(fileURLWithPath: "/tmp/TurboFieldfare/gemma4.gturbo",
                         isDirectory: true)

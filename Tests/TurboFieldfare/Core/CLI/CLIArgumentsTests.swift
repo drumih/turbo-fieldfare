@@ -20,7 +20,7 @@ import TurboFieldfare
         #expect(arguments.stops.isEmpty)
         #expect(!arguments.quiet)
         #expect(arguments.earlyExpertRead == .off)
-        #expect(Args.usage.contains("off or router (default off)"))
+        #expect(Args.usage.contains("off, router or fitted (default off)"))
 
         let runtime = try arguments.resolvedRuntimeConfiguration(forceLogitsHead: false)
         #expect(runtime == RuntimeConfiguration.production)

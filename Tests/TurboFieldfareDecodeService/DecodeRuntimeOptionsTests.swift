@@ -10,6 +10,20 @@ import TurboFieldfareDecodeProtocol
         #expect(try app.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .off)
     }
 
+    @Test func serviceMapsExpertPrefetchGuessToRuntimeMode() throws {
+        let wire = DecodeRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: "fitted")
+        let app = try TurboFieldfareDecodeServiceMain.appRuntimeOptions(wire)
+        #expect(app.expertPrefetchGuess == .fitted)
+        #expect(try app.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .fitted)
+    }
+
+    @Test func serviceRejectsUnknownExpertPrefetchGuess() {
+        let wire = DecodeRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: "oracle")
+        #expect(throws: AppInferenceError.self) {
+            try TurboFieldfareDecodeServiceMain.appRuntimeOptions(wire)
+        }
+    }
+
     @Test func serviceMapsExpertPrefetchToExistingRuntimeMode() throws {
         for enabled in [false, true] {
             let wire = DecodeRuntimeOptions(expertPrefetchEnabled: enabled)
