@@ -376,6 +376,63 @@ The detached extra default arm reached 17.452 tok/s. All three pairs agree in
 direction and every response is byte-identical, so the loss is neither machine
 noise nor a text change. **Event pipelining stays non-default.**
 
+## The NVFP4 8-bit KV premise: refuted on clean runs
+
+The profile table above (kv8 3.6 / kv4 8.1 / kv16 0.8) was a working-set
+cliff, not a kernel defect: the Q4 section records 3.6 tok/s as the measured
+swap number at 112 slots, and kv16-worst / kv8-middle / kv4-best is exactly
+the shape paging produces as the cache bytes double and halve. On `main`
+after the merge, clean runs (no profiling env, no split) at the shipped
+default profile (69 slots, native 131K context) measured kv8
+6.621/6.620/6.567 against kv4 6.526/6.415/6.506 tok/s — kv8 marginally
+faster in all three pairs. At 32K context the 14 GB rows measured kv8 9.138
+against kv4 9.207. The q8 and q4 kernels share one template
+(`depth_decode_kv_quant.metal`), so there is no q8-only defect to fix, and
+the 15% delta in a first profile pair came from `TINYTITAN_KERNEL_SPLIT=1`,
+a profiling mode with its own overhead — it is not a decode rate. Making
+4-bit KV the default is therefore not a speed change either; it stays a
+quality question, and the shipped default stays 8-bit.
+
+## The Inkling Q4 slot default: 96 confirmed at the default context
+
+The 32K-context grid (16 GB target, 116 derived slots) measured 14.1 tok/s
+against the default profile's recorded 12.5, which looked like headroom
+above the 96-slot default. At the default context the headroom is not
+there: 112 slots swaps (3.462, 3.125, 1.875 tok/s across three rounds,
+degrading as the system pages) and 128 slots fails allocation. The
+96-slot default is the working-set-fitting pick at 131072 tokens, and the
+derivation already adapts when the context is smaller — it derived 97-116
+slots on its own at 32K. No change.
+
+## The scheduling controls, measured validly at last: all a wash
+
+The handoff fix (`f1465af5`) made the four decode scheduling controls reach
+the variant runner for the first time, so the control surface got its first
+valid measurement — six arms, three round-robin rounds, 256 greedy tokens,
+fresh processes, output hash checked on every run: **all 18 responses share
+one SHA-256** (`e6f0a097260f…`), confirming every arm is scheduling-only.
+
+| arm | r1 / r2 / r3 tok/s | mean |
+| --- | --- | ---: |
+| default (hit-fixup, host sync, deferred, shared) | 14.05 / 18.32 / 13.99 | 15.45 |
+| `DECODE_EXPERT_EXECUTION=gpu-residency` | 18.70 / 13.72 / 13.96 | 15.46 |
+| `DECODE_EXPERT_EXECUTION=barrier` | 14.06 / 13.38 / 13.90 | 13.78 |
+| `EXPERT_IO_SYNC=event` | 13.59 / 14.91 / 14.29 | 14.26 |
+| `EXPERT_IO_SUBMISSION=immediate` | 13.75 / 14.39 / 14.53 | 14.22 |
+| `EXPERT_IO_SYNC=event` + `IO_TIMELINE=per-layer` | 17.02 / 11.85 / 14.08 | 14.32 |
+
+gpu-residency's mean equals the default's to two decimals; its residency
+classification is free but buys nothing at this hit rate (94%, ~25 misses a
+token). Barrier — the all-experts-after-I/O path — is the only arm that
+looks worse, confirming hit-fixup as the right default. The round-to-round
+spread is ±15% inside a single arm (load 2.27-4.24 on the shared host), so
+this sweep cannot resolve effects below ~15%; the round-1 gpu-residency
+spike (+33%) did not survive round 2. **The knob map is complete: nothing
+beats the shipped default, and the default stands.** The remaining Ornith
+headroom is exactly the two structural levers the stall map names — fewer
+command-buffer round trips per layer, or a GPU-decided all-resident fast
+path — which are TT-145's scope, not a knob.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen
@@ -384,7 +441,3 @@ noise nor a text change. **Event pipelining stays non-default.**
    is only 30 us of it: the rest is the demand read and the previous command
    buffer. Fewer round trips per layer, or a GPU-decided all-resident fast path
    on the expert-id table, is what would move it.
-3. Inkling NVFP4 at 3.1 tok/s against a recorded 8.1 is the largest single gap
-   in the shipped matrix, and it is the 8-bit KV path: profile `kv_finish_q8`
-   and the q8 attention kernel against their q4 counterparts, then fix the slow
-   one. Making 4 the default is a precision change and needs its quality check.
