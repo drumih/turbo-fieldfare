@@ -291,6 +291,91 @@ time by less than the cost of the extra command-buffer boundary -- so the gap is
 the demand read and the previous command buffer, exactly as the falsified-hypothesis
 section says. A per-layer hidden dependency, not a host round trip.
 
+## The LFU use cap, re-run clean: no default change
+
+At `86e93492`, portable release, seven fresh CLI processes ran `AB / BA / AB / A`
+with the same 22-token chat prompt and 256 greedy tokens. `A` cleared
+`TINYTITAN_EXPERT_USE_CAP`; `B` set it to 3. Both arms set
+`TINYTITAN_EXPERT_PROFILE=0`, `TINYTITAN_PREFILL_ANE=off`,
+`TINYTITAN_RUNNER_STATS=1` and `TINYTITAN_KERNEL_STATS=1`. Every command exited
+0. Load average after the arms was 2.28-2.99, memory free 82-83%, and every
+response had SHA-256 `0462122d968b87d21ce543361a6025ded18c35e5de454957119ea25957fdcb53`.
+
+| pair | uncapped decode | cap 3 decode | cap - uncapped | busy share, uncapped / cap 3 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.97 s, 15.084 tok/s | 16.27 s, 15.733 tok/s | +0.649 (+4.3%) | 62.9 / 63.7% |
+| 2 | 16.08 s, 15.916 tok/s | 16.61 s, 15.411 tok/s | -0.505 (-3.2%) | 64.7 / 63.6% |
+| 3 | 16.43 s, 15.583 tok/s | 16.06 s, 15.944 tok/s | +0.361 (+2.3%) | 64.2 / 64.9% |
+
+The final uncapped drift arm took 17.30 s (**14.794 tok/s**, 62.2% busy), so the
+four identical controls spanned 14.794-15.916. The mean paired delta is +0.168
+tok/s (+1.1%), with only two of three pairs positive; that is not larger than
+the control spread. The mechanism counters do not rescue it: cap-minus-control
+miss deltas were +52, -35 and +21, and read-MiB deltas +87.7, -59.0 and +35.5.
+Cap 3 consistently changed eviction order (873 evictions / 427 reloads against
+884 / 438), but not the work in a consistent direction. **Wash; keep uncapped.**
+
+## Ornith's runner dropped the planned scheduling controls
+
+`Ornith35B4BitPlugin.buildRunner` constructed a fresh default
+`RuntimeConfiguration` instead of reading the plan's `engineConfiguration`.
+Consequently `TINYTITAN_DECODE_EXPERT_EXECUTION`, `TINYTITAN_EXPERT_IO_SYNC`,
+`TINYTITAN_EXPERT_IO_SUBMISSION` and `TINYTITAN_EXPERT_IO_TIMELINE` never reached
+the runner. Earlier washes from those four controls were not measurements of
+their named arms; the cap A/B above is unaffected because the streamer reads its
+cap directly.
+
+The fix forwards exactly those four fields and the planned K/V precision into
+the original runner configuration, preserving the other defaults. Two focused
+tests pin the handoff and the unchanged head, slot and prefill settings. Both
+Inkling plugins and the template already consumed their plans.
+
+## The corrected resident pre-encode: golden-identical, still a loss
+
+An experimental working diff put the residency-gated pool pass in `tailCB`, so
+the router wait completed it before planning could evict a slot. A plan that
+adopted a completed prefetch used the old post-plan hit pass; other mixed plans
+encoded only their misses. Both default and early goldens passed, and a live
+probe proved the mode active (803 GPU-classified hits, 157 misses, 40 all-hit
+layers over four tokens).
+
+With that mode handoff fixed, three position-balanced 256-token pairs ran with
+15-second cooldowns. Every response had SHA-256
+`0462122d968b87d21ce543361a6025ded18c35e5de454957119ea25957fdcb53`.
+
+| pair | default decode | early decode | early - default | busy share, default / early |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 26.83 s, 9.541 tok/s | 30.32 s, 8.444 tok/s | -1.097 (-11.5%) | 64.6 / 60.7% |
+| 2 | 26.29 s, 9.737 tok/s | 30.85 s, 8.298 tok/s | -1.439 (-14.8%) | 65.6 / 59.8% |
+| 3 | 26.74 s, 9.575 tok/s | 31.58 s, 8.107 tok/s | -1.468 (-15.3%) | 66.5 / 58.3% |
+
+The extra default took 26.05 s (9.827 tok/s, 64.8% busy). The host was slow in
+absolute terms, but every within-round contrast is a large loss and early's GPU
+busy/token increased in every pair. Earlier default-versus-default and
+contaminated batches were discarded rather than pooled. **Rejected; the pool,
+kernel, scheduling and probe changes were removed.** Only the runtime-handoff
+fix and its tests remain.
+
+## The event pipeline re-measured with the handoff fix: still a loss
+
+The `event + immediate` pairing was re-tested after the runtime-handoff fix,
+because the earlier wash recorded above (`event sync, immediate submit`) came
+from a runner that dropped all four controls and was default-versus-default.
+The batch ran on the whole-plan handoff build, before the fix was narrowed to
+the four scheduling fields, with the pooled pre-encode code fully removed and
+on the original cache layout. Three position-balanced 256-token pairs with
+cooldowns, every response hash identical within each pair:
+
+| pair | event - default (tok/s) |
+| --- | ---: |
+| 1 | -1.193 |
+| 2 | -1.151 |
+| 3 | -1.286 |
+
+The detached extra default arm reached 17.452 tok/s. All three pairs agree in
+direction and every response is byte-identical, so the loss is neither machine
+noise nor a text change. **Event pipelining stays non-default.**
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen

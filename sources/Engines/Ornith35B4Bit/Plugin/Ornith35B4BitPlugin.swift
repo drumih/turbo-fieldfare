@@ -90,8 +90,7 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
                     throw MetalError.invalidState(
                         "the Ornith runner requires its model and a Metal context")
                 }
-                let runtime = try RuntimeConfiguration(
-                    forceLogitsHead: true, kvCachePrecision: options.kvCachePrecision)
+                let runtime = try runnerRuntime(from: options.engineConfiguration)
                 return try RealForwardRunner(
                     model: model, context: context, maxContext: options.maxContext,
                     slots: options.slots, runtimeConfiguration: runtime)
@@ -102,6 +101,19 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
                         context: context, vocab: vocabulary, logitSoftcap: softcap))
             },
             runRawCompletion: { request in try await runCompletion(request) })
+    }
+
+    static func runnerRuntime(from configuration: Any?) throws -> RuntimeConfiguration {
+        guard let runtime = configuration as? RuntimeConfiguration else {
+            throw MetalError.invalidState("the Ornith runner requires its planned runtime")
+        }
+        return try RuntimeConfiguration(
+            forceLogitsHead: true,
+            decodeExpertExecution: runtime.decodeExpertExecution,
+            expertIOSynchronization: runtime.expertIOSynchronization,
+            expertIOSubmission: runtime.expertIOSubmission,
+            expertIOTimeline: runtime.expertIOTimeline,
+            kvCachePrecision: runtime.kvCachePrecision)
     }
 
     static func loadModel(
