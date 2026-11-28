@@ -433,6 +433,20 @@ headroom is exactly the two structural levers the stall map names — fewer
 command-buffer round trips per layer, or a GPU-decided all-resident fast
 path — which are TT-145's scope, not a knob.
 
+## TT-145 step 1: the stall map re-confirmed on current main
+
+A fresh `TINYTITAN_LAYER_TRACE` run (64 tokens, 160 sampled layer-instances,
+default profile) reproduces the recorded shape exactly: mean layer body
+1937 us = wait 945 + io 630 + cb1 183 + cb2 41 plus the readback/plan
+remainder, against ~730 us of GPU work (attn 377, routed 226, tail 127).
+All-hit layers show `io_us=1` — the ~10% miss rate concentrates the demand
+read in the layers that have one, as recorded. The two structural levers
+are unchanged: fewer command-buffer round trips per layer, or a GPU-decided
+all-resident fast path; the sweep above adds that the residency
+classification primitive itself is free, so a speculative all-hit schedule
+has no instrumentation cost to overcome — only its stale-planning
+correctness problem (eviction decisions consume the readback) to solve.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen
