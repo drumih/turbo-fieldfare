@@ -45,8 +45,19 @@ pre-readback commits — the lease must cover every reader), `routedX` settled
 (tailCB wait before commit), and no in-flight rewrite of
 `reusableRoutedArgBuffer`.
 (b) **Readback-driven eviction/refill must not mutate a slot an in-flight
-phase-1 reads** — pin-generation checks extended to stale plans, and residency
-publication strictly after slot bytes finalize (`markPlanMissesResident`).
+phase-1 reads.** Correction from the code (2026-11-28): eviction already honors
+pins — the victim filter is `slotPinCount[$0] == 0`
+(`PreadExpertStreamer+Plan.swift:65`) — so the missing pieces are: the lease is
+taken post-readback today (`ModelExpertIO.swift:201`) and must move to
+**before** the early commit against the stale plan's slots; and a stale pin
+shrinks the `evictable` pool, so the plan-time guard
+(`candidateMisses.count <= evictable.count`, Plan.swift:67) can fail a later
+layer — the redesign needs an explicit starvation policy (hold the layer on the
+shipped path rather than fail; the stale lease drops one step later). Residency
+publication stays strictly after slot bytes finalize
+(`markPlanMissesResident`, Residency.swift:294-315) for the shipped path; the
+early kernel reads the classification from the table as published at
+reservation time (invariant 3 below).
 (c) **All promotion/rounding stays at the kernels' half casts** — already pinned
 act-equal; the golden gate is the arbiter.
 
