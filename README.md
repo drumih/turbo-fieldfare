@@ -26,8 +26,8 @@ remaining development:
 
 Future development resources will be redirected towards:
 
-- **TinyTitan Datacenter**
-- **XAIOS** — Our flagship project
+- **[TinyTitan Datacenter](https://github.com/Pummelchen/TinyTitan-Datacenter)**
+- **[XAIOS](https://github.com/Pummelchen/XAIOS)** — Our flagship project
 
 ## End of Development
 
