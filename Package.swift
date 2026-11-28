@@ -354,7 +354,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TinyTitanBenchTests",
-            dependencies: ["TinyTitanBench"],
+            dependencies: ["TinyTitanBench", "TinyTitanCore"],
             path: "tests/TinyTitanBench"
         ),
         .testTarget(
