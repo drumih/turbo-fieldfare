@@ -66,8 +66,13 @@ package final class InklingQ4Decoder {
     let mtpDraft: InklingMTPDraft?
     var captureMTPTaps = false
     var captureConvSnapshots = false
-    private var segmentGPUSeconds: Double = 0
-    private var segmentWaitSeconds: Double = 0
+    private(set) var segmentGPUSeconds: Double = 0
+    private(set) var segmentWaitSeconds: Double = 0
+    /// The per-visit decode trace (Ornith's `TINYTITAN_LAYER_TRACE` pattern,
+    /// read once here): one stderr line per layer visit when the variable is
+    /// set, nothing measurable when it is not. Written by
+    /// `InklingQ4Decoder+Trace.swift`.
+    let traceActive = ProcessInfo.processInfo.environment["TINYTITAN_LAYER_TRACE"] != nil
 
     package init(
         directory: URL, maxContext: Int = 4_096, maxChunk: Int = 256,
@@ -192,7 +197,7 @@ package final class InklingQ4Decoder {
         segmentGPUSeconds = 0
         segmentWaitSeconds = 0
         do {
-            try encodeChunk(try beginSegment())
+            try encodeChunk(try beginSegment(), position: position)
             try endSegment()
         } catch {
             // A handler may have failed first and left the GPU running on
@@ -328,7 +333,7 @@ package final class InklingQ4Decoder {
         }
     }
 
-    private func encodeChunk(_ first: MTLComputeCommandEncoder) throws {
+    private func encodeChunk(_ first: MTLComputeCommandEncoder, position: Int) throws {
         var e = first
         let m = manifest
         beginVisit(live: [])
@@ -384,8 +389,9 @@ package final class InklingQ4Decoder {
                     src: row(cur), width: hidden, taps: mtp.weights.config.targetLayerIDs.count,
                     tapIndex: tapIdx, tokens: tokens, encoder: e)
             }
-            cur = try encodeVisit(
-                visit: visit, layer: layer, cur: cur, blocks: &blocks, messages: messages, e)
+            cur = try encodeVisitTraced(
+                position: position, visit: visit, visitCount: m.unrolledLayers, layer: layer,
+                cur: cur, blocks: &blocks, messages: messages, e)
         }
 
         // Only the chunk's last position needs logits normally; when capturing
