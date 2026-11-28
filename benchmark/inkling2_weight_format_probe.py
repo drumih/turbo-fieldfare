@@ -57,7 +57,6 @@ import platform
 import shutil
 import statistics
 import struct
-import subprocess
 import sys
 import time
 from typing import NoReturn
@@ -96,15 +95,12 @@ def load_gguf_py(llama_cpp: pathlib.Path):
 def refuse_busy_host() -> None:
     """A quiet host is a precondition, not a nicety: a model process in
     flight would land in the medians."""
-    result = subprocess.run(
-        ["pgrep", "-fl", MODEL_PROCESS_PATTERN], capture_output=True, check=False
-    )
-    if result.returncode == 0:
-        fail(
-            "a model process is running (pgrep -fl "
-            f"'{MODEL_PROCESS_PATTERN}'); stop it or wait, the probe needs a "
-            "quiet host:\n" + result.stdout.decode("utf-8", "replace").strip()
-        )
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import tinytitan_profile  # noqa: PLC0415 - local benchmark helper
+
+    verdict, detail = tinytitan_profile.pgrep_answer(["-fl", MODEL_PROCESS_PATTERN])
+    if verdict != "clear":
+        fail(f"a model process is running or the guard failed ({verdict}): {detail}")
 
 
 def install_tensor_entries(
