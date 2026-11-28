@@ -21,11 +21,14 @@ installations for long-term support:
 - **Inkling 2 Mini** — Original and Unsloth weights
 - **Ornith 1.5 35B A3B**
 
+PayPal donations to help finance the project are welcome at
+[0xa0b1@gmail.com](mailto:0xa0b1@gmail.com).
+
 ## Future Development
 
 Future development resources will be redirected towards:
 
-- **[TinyTitan Datacenter](https://github.com/Pummelchen/TinyTitan-Datacenter)**
+- **[TinyTitan Datacenter](https://github.com/Pummelchen/TinyTitan_Datacenter)**
 - **[XAIOS](https://github.com/Pummelchen/XAIOS)** — Our flagship project
 
 ## Long-Term Support
