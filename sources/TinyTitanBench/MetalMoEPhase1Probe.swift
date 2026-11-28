@@ -27,6 +27,9 @@ extension TinyTitanBench {
         var downB: UInt32
     }
 
+    /// lint:allow-long the probe is one straight-line setup-and-dispatch
+    /// sequence: buffers, encoder, one dispatch, one hash. Splitting it would
+    /// only thread the same locals through new signatures.
     static func runPhase1Probe(
         iterations: Int,
         context: MetalContext,
