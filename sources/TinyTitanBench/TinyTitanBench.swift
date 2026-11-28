@@ -1,6 +1,5 @@
 import Foundation
 import Metal
-import TinyTitan
 import TinyTitanCore
 
 /// Kernel micro-benchmarks. Two families:
@@ -28,15 +27,18 @@ struct TinyTitanBench {
         let kernelName =
             CommandLine.arguments.count > 1
             ? CommandLine.arguments[1] : "baseline"
-        let iterations =
+        // Clamped at the read: the count is divided into (a zero would report
+        // an infinite rate) and is a loop bound (AUD-0007).
+        let iterations = max(
+            1,
             CommandLine.arguments.count > 2
-            ? Int(CommandLine.arguments[2]) ?? 300 : 300
+                ? Int(CommandLine.arguments[2]) ?? 300 : 300)
 
-        // Before the Metal context: these measure the CPU and must not
-        // touch the GPU, whose bandwidth is the thing being competed for.
-        if try runCPUCommand(kernelName, iterations: iterations) { return }
-
-        let context = try MetalContext.runtimeDefault()
+        // The generic Core context: every module these kernel benches dispatch
+        // (dequant_int4, gdn, moe, logit, attention) is in `MetalContext`'s
+        // default list. The commands that need a model-specific context
+        // (laguna) build their own.
+        let context = try MetalContext()
         let device = context.device
         print("device: \(device.name)")
 
@@ -45,6 +47,36 @@ struct TinyTitanBench {
             return
         }
 
+        if kernelName.hasPrefix("moe_phase1") || kernelName.hasPrefix("moe_phase1_") {
+            let shape: (kernel: String, rows: Int, threads: Int)
+            switch kernelName {
+            case "moe_phase1_r8":
+                shape = ("moe_phase1_gate_up_act_u16load_r8", 8, 256)
+            case "moe_phase1_r16", "moe_phase1_xsh8", "moe_phase1_xsh16":
+                shape = ("moe_phase1_gate_up_act_u16load_r16", 16, 512)
+            case "moe_phase1_v2":
+                shape = ("moe_phase1_gate_up_act_u16load_v2", 32, 512)
+            case "moe_phase1_byid":
+                shape = ("moe_phase1_gate_up_act_u16load_byid", 16, 512)
+            default:
+                shape = ("moe_phase1_gate_up_act_u16load", 16, 512)
+            }
+            let probe = try runPhase1Probe(
+                iterations: iterations, context: context,
+                kernel: shape.kernel, rowsPerThreadgroup: shape.rows,
+                threadsPerThreadgroup: shape.threads,
+                byExpertID: kernelName == "moe_phase1_byid")
+            let per = probe.seconds / Double(iterations)
+            let gbps = Double(probe.bytes) / per / 1_000_000_000
+            print(
+                "kernel=\(kernelName) iterations=\(iterations) "
+                    + "total=\(String(format: "%.4f", probe.seconds))s "
+                    + "per_launch=\(String(format: "%.2f", per * 1_000_000))us")
+            print(
+                "bytes/launch=\(probe.bytes) achieved=\(String(format: "%.1f", gbps)) GB/s "
+                    + "acts_fnv=\(String(format: "%08x", probe.actsFNV))")
+            return
+        }
         if kernelName.hasPrefix("moe") {
             try runMoE(kernelName: kernelName, iterations: iterations, context: context)
             return

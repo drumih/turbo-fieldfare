@@ -37,16 +37,12 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
     /// so the answer reported here starts where the template's would.
     private var trimsLeadingNewlines = false
     private var toolTokens: [Int32]?
-    /// Held text that might be the beginning of K2's closing think tag. The
-    /// model can spell `</ifm|think>` as ordinary tokens instead of the special
-    /// token under sampling; the ID check then misses it and the tag ends up in
-    /// the reasoning. Holding back only the longest suffix that is a prefix of
-    /// the marker lets the text-level split see a marker split across tokens.
+    /// Held text that might be the beginning of the closing think tag. The
+    /// model can spell the tag as ordinary tokens instead of the special token
+    /// under sampling; the ID check then misses it and the tag ends up in the
+    /// reasoning. Holding back only the longest suffix that is a prefix of the
+    /// marker lets the text-level split see a marker split across tokens.
     private var thoughtSuffix = ""
-    /// True between K2's `<ifm|tool_calls>` and `</ifm|tool_calls>`: text in
-    /// there is framing the template wrote, not the model's answer, so it is
-    /// dropped while the inner calls are parsed.
-    private var inToolWrapper = false
     private var emittedCalls = 0
     private var failed = false
     /// The Inkling dialect's parser: its messages are told apart by control
@@ -173,6 +169,9 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
         self.inkling = InklingAssistantParser(
             vocabulary: vocabulary,
             decode: { tokenizer.decode($0.map(Int32.init), skipSpecialTokens: true) },
+            // The live path decodes each token once; the closure above stays for
+            // the tool body, read once per call (AUD-0100).
+            incremental: DetokenizerTextDecoder(tokenizer),
             offeredTools: allowedTools, startInText: opensText)
     }
 
@@ -190,9 +189,6 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
     /// `<tool_call>`…`</tool_call>` buffer tokens for the Qwen parser.
     /// Everything else streams in whichever channel is open.
     private func consumeChatML(tokenID: Int32, delta: String) throws -> [StructuredAssistantEvent] {
-        if let events = try consumeToolCallsWrapper(tokenID: tokenID, delta: delta) {
-            return events
-        }
         if parsesToolCalls, let events = try consumeToolToken(tokenID: tokenID, delta: delta) {
             return events
         }
@@ -257,45 +253,6 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
         return 0
     }
 
-    /// K2's outer `<ifm|tool_calls>` wrapper. The model writes it around one or
-    /// more inner calls, and it is template framing: without suppressing it a
-    /// successful tool call still leaked `<ifm|tool_calls>` / `</ifm|tool_calls>`
-    /// into `content` (measured on the real install). Everything inside the
-    /// wrapper that is not an inner call is dropped, including the newlines the
-    /// template puts between them.
-    private func consumeToolCallsWrapper(
-        tokenID: Int32, delta: String
-    ) throws -> [StructuredAssistantEvent]? {
-        guard let startID = tokenizer.toolCallsStartID,
-            let endID = tokenizer.toolCallsEndID
-        else { return nil }
-        if tokenID == startID {
-            guard !inToolWrapper else {
-                failed = true
-                throw ToolCallParserError.malformed
-            }
-            let prefix = try boundaryPrefix(delta, marker: tokenizer.toolCallsStartMark)
-            let events = channelEvents(prefix)
-            inToolWrapper = true
-            return events
-        }
-        if tokenID == endID {
-            guard inToolWrapper else {
-                failed = true
-                throw ToolCallParserError.malformed
-            }
-            _ = try boundaryPrefix(delta, marker: tokenizer.toolCallsEndMark)
-            inToolWrapper = false
-            return []
-        }
-        guard inToolWrapper else { return nil }
-        if parsesToolCalls, let events = try consumeToolToken(tokenID: tokenID, delta: delta) {
-            return events
-        }
-        // Whitespace and other framing inside the wrapper never reaches content.
-        return []
-    }
-
     /// A tool marker, or a token inside an open call; nil for anything else.
     private func consumeToolToken(
         tokenID: Int32,
@@ -329,13 +286,18 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
                 throw error
             }
         }
-        guard var tokens = toolTokens else { return nil }
-        tokens.append(tokenID)
-        guard tokens.count * MemoryLayout<Int32>.size <= QwenToolCallParser.maximumBytes else {
+        // `var tokens = toolTokens` copies the whole buffer on the first append
+        // (copy-on-write, because `toolTokens` still holds the storage), so a
+        // 64K-token tool body cost gigabytes of memcpy; append in place
+        // (AUD-0100).
+        guard toolTokens != nil else { return nil }
+        toolTokens?.append(tokenID)
+        guard let count = toolTokens?.count,
+            count * MemoryLayout<Int32>.size <= QwenToolCallParser.maximumBytes
+        else {
             failed = true
             throw ToolCallParserError.oversized
         }
-        toolTokens = tokens
         return []
     }
 
@@ -351,7 +313,7 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
             emittedCalls += events.filter { if case .toolCall = $0 { true } else { false } }.count
             return events
         }
-        guard toolTokens == nil, !inToolWrapper else { return [] }
+        guard toolTokens == nil else { return [] }
         var events: [StructuredAssistantEvent] = []
         if !thoughtSuffix.isEmpty {
             events.append(.reasoning(thoughtSuffix))
@@ -388,7 +350,7 @@ public final class StructuredAssistantDecoder: @unchecked Sendable {
         // An unterminated Inkling message was flushed at the stop boundary; a
         // call body that never closed surfaced there as text, not as an error.
         if inkling != nil { return }
-        guard !failed, toolTokens == nil, !inToolWrapper else {
+        guard !failed, toolTokens == nil else {
             throw ToolCallParserError.malformed
         }
     }

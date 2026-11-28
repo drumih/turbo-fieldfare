@@ -31,9 +31,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # The Python floor the scripts are written to and that `tools/lint.sh`
@@ -75,31 +72,6 @@ jobs:
             https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip
           unzip -q /tmp/swiftlint.zip -d /tmp/swiftlint-0.65.1
           echo "/tmp/swiftlint-0.65.1" >> "$GITHUB_PATH"
-      - name: Plugin tests (harness-version pins)
-        # The cheapest gate, and independent of the Swift build: the plugin
-        # suites run in about a second together. Each plugin asserts the one
-        # harness release it supports against its `package.json` peer pins and
-        # its gate constant, so drift in either fails here in seconds rather
-        # than at a user's boot.
-        run: |
-          for plugin in plugins/dsh-*; do
-            [ -d "$plugin/test" ] || continue
-            echo "::group::$plugin"
-            (cd "$plugin" && node --test test/*.test.js)
-            echo "::endgroup::"
-          done
-      - name: Install the pinned JS toolchain
-        # `tools/lint.sh`'s javascript gate needs each plugin package's own
-        # eslint/prettier and FAILS when they are missing or a different
-        # version, so CI installs them from the committed package-lock.json
-        # (`npm ci`, not `npm install`: the lockfile is the pin).
-        run: |
-          for plugin in plugins/dsh-*; do
-            [ -f "$plugin/package.json" ] || continue
-            echo "::group::$plugin"
-            (cd "$plugin" && npm ci --no-audit --no-fund)
-            echo "::endgroup::"
-          done
       - name: Build release products (0 warnings gate)
         # The same decision `tools/release.sh` makes about the log it publishes from,
         # and now the same function. This step used to carry its own copy of the
@@ -155,46 +127,36 @@ jobs:
         # `PluginRegistry`, and resolving a matching install.
         run: tools/plugin-dependency-check.sh
       - name: Converter gates (synthetic checkpoint, fault injection)
-        # `tools/prepare_qwen38.py` converts a 360 GB checkpoint. The unit suite
-        # pins its pieces; the end-to-end suite runs `main()` against a
-        # synthetic one served from 127.0.0.1 (real curl downloads, injected
-        # transport failures, a killed process, a table copied across a disk
-        # image) and requires every recovery to produce the clean-run snapshot.
-        # The same venv runs `tools/prepare_agentworld.py`'s unit suite, which
-        # covers the Qwen3.5-MoE per-expert fusion at both widths from a
-        # synthetic in-memory shard (issue #19).
-        # The fourth suite is `tinytitan_quant_fidelity.py`, the dequantise-and-
+        # `tools/prepare_agentworld.py` is the one converter the shipped matrix
+        # uses: it streams Ornith 1.5 35B-A3B's checkpoint, quantizes it shard by
+        # shard, and `tools/install_models.sh ornith15` calls it. The unit suite
+        # pins the pieces; the end-to-end suite runs `main()` against a
+        # synthetic checkpoint served from 127.0.0.1 (real curl downloads,
+        # injected transport failures, a killed process, a table copied across a
+        # disk image) and requires every recovery to produce the clean-run
+        # snapshot.
+        # The third suite is `tinytitan_quant_fidelity.py`, the dequantise-and-
         # compare checker that says whether a quantised build is faithful to the
         # official one. It lives here rather than in the model-free step because
         # it imports numpy, which only this venv carries. Its own tests fake
         # `fetch()` with in-memory arrays, so no checkpoint and no model is ever
         # read, and no shard is downloaded.
-        # The fifth is `test_reconcile_snapshot_verdict.py`, the pre-repack check's
-        # verdict. `tools/reconcile_snapshot.py --check` samples six of the tensors
-        # that need the RMSNorm `+1` folded in and called the rest folded, so a
-        # snapshot whose norms 7..N were never fetched printed "snapshot matches the
-        # converter policy" and returned 0 (AUD-270). It builds a synthetic
-        # checkpoint with 24 of them, serves it from 127.0.0.1 the way the two
-        # converter suites do, and pins the three statuses apart: 0 every tensor
-        # compared and matched, 1 one drifted and the report names which, 2 one
-        # could not be compared. No model, no install, no real shard.
-        # The sixth is `test_two_bit_pack.py`, the tiered converter's 4-bit to
+        # The fourth is `test_two_bit_pack.py`, the tiered converter's 4-bit to
         # 2-bit remap: a pure numpy round trip pinning that every 4-bit value
         # maps to its nearest 2-bit level (k*5), that a random stream halves in
         # length and expands back to the same levels, and that a stream that is
         # not a multiple of four bytes is refused. No model, no install.
-        # Measured on this Mac with the six suites together: 118 tests, 42.3 s;
-        # test_requantize_qwen38_rest (2 tests, <1 s) was added after.
         # A venv because the runner does not carry the converter's three
         # dependencies. No real shard is ever fetched.
+        # Measured on this Mac with the four suites together: 51 tests, 13.7 s.
         run: |
           python3 -m venv /tmp/tt-converter
           /tmp/tt-converter/bin/pip install --quiet --disable-pip-version-check \
             -r benchmark/requirements.txt
           cd benchmark
-          /tmp/tt-converter/bin/python -m unittest test_prepare_qwen38 test_qwen38_resume_e2e \
-            test_prepare_qwen35 test_prepare_agentworld test_tinytitan_quant_fidelity \
-            test_reconcile_snapshot_verdict test_two_bit_pack test_requantize_qwen38_rest
+          /tmp/tt-converter/bin/python -m unittest test_prepare_agentworld \
+            test_agentworld_resume_e2e test_tinytitan_quant_fidelity \
+            test_two_bit_pack
       - name: Installer and launcher gates (model-menu and launcher choices)
         # These tests pin the installer's and launcher's choice handling: a
         # factory-new Mac is not written outside the install root, and the model
@@ -204,12 +166,6 @@ jobs:
         # so `--all-8bit` exited 0 with a model it had refused and `--all-4bit`
         # exited 1 with nothing missing (AUD-253). It drives the dispatcher's own
         # branch text with `install_one` stubbed, so it installs nothing.
-        # `test_repack_dense_gate_verdict` pins the other installer gate's verdict:
-        # `tools/repack_dense.sh` step 5 is the only step that proves the `.ssdai`
-        # reader interprets the bytes, and `swift test` exits 0 both when a `--filter`
-        # matches no test and when every test of a model-gated suite skipped (AUD-261).
-        # It feeds the script's own verdict function canned logs, so it starts no model
-        # and runs no test target.
         # `test_release_test_gate` pins the release's own test gate: `swift test` prints one
         # summary line per test target -- seven here -- so `grep -q 'Test run with .* passed'`
         # was satisfied by one passing target while six reported failures, and the `|| true`
@@ -263,19 +219,6 @@ jobs:
         # it, and the suite pins that the two copies are the same text. Shell callers run
         # against a stub `pgrep` and a stub `swift`; the competitor-pid sites answer from a
         # faked HTTP reply. Nothing here starts a model or dials a peer.
-        # `test_parity_harness_status` pins the exit statuses of the qwen38 parity
-        # harness -- `tools/qwen38_parity.py`, `tools/qwen38_full_forward.py` and
-        # `tools/qwen38_sequence_parity.py`, the three scripts docs/qwen38-flash-next-port.md
-        # lists as comparing a run's activation dumps against the numpy reference.
-        # `report()` returned a verdict for every stage and `main()` dropped all nine,
-        # so eight `FAIL` lines and status 0 went out together and
-        # `... && echo "parity ok"` printed its sentence over a run that agreed with
-        # nothing. The suite runs the real scripts as their own processes against a
-        # synthetic weight table and real `.f16` dumps, and pins the three answers
-        # apart: 0 agreed, 1 disagreed, 2 nothing could be compared. No model, no
-        # install, no socket. It is the group's slowest suite (about three minutes),
-        # because the sequence cases run the whole 48-layer reference before they
-        # reach the guard they are testing.
         # `test_launcher_install` pins the launcher's own fetch path:
         # the stem-to-catalogue-key map, and that neither a pipe nor `--dry-run`
         # can start a download. `test_progress` pins the line those downloads
@@ -304,21 +247,20 @@ jobs:
         # install fails rather than quietly skipping again.
         run: |
           cd benchmark
-          python3 -m unittest test_dsh_route \
-            test_install_models_menu \
-            test_install_models_batch_status test_repack_dense_gate_verdict \
+          python3 -m unittest test_install_models_menu \
+            test_install_models_batch_status \
             test_release_test_gate test_release_notes_compact \
             test_release_notes_budget_gate test_assert_arch \
             test_build_log_gate test_release_precondition_gate \
             test_model_process_guard \
-            test_parity_harness_status \
             test_launcher_install test_launcher_ram test_launcher_port \
             test_models_memory_gate \
             test_launcher_concurrency test_launcher_lifetime test_coder_clients \
             test_launcher_opencode \
             test_tinytitan_profile \
             launcher_fixture test_progress \
-            test_release_installer_verification test_supply_chain
+            test_release_installer_verification test_supply_chain \
+            test_ssdai_metadata_bounds test_ane_export_args
       - name: Release gates (the CI-green precondition)
         # `tools/ci-green.sh` is what stops a tag going out over a commit whose CI
         # has not passed — the gap that let v5.18 publish an hour after its own
@@ -741,32 +683,6 @@ jobs:
         # `memory_sim`'s ground truth are the shipped ones: 0 everything was scored
         # and nothing is flagged, 1 it measured and facts wearing the person's label
         # are named, 2 the gate could not be judged, with the reason.
-        # `test_composite_split_verdict` is AUD-279, the same seam in the two drivers
-        # that ask whether the side-engine can split a composite fact. Neither had a
-        # status table: `composite_split.py --score` put a row it could not compare --
-        # no words to overlap -- in a `dropped` bucket that was never counted, never
-        # printed and never reached the status, so a run where 40 of 47 rows were
-        # never compared printed the same table and the same 0 or 1 as one where all
-        # 47 were, and an empty or header-only file exited 1 having compared nothing,
-        # which reads as a measured negative. `--threshold` took any float, and
-        # outside `0 < t <= 1` the page describes its argument rather than an answer.
-        # This driver compares with `<`, so a bar at or below 0 counts even a zero
-        # overlap as grounded and makes "repaired" unreachable whatever the model
-        # answered, and a bar above the 1.0 an overlap can reach puts every fact in the
-        # invented half. `--prepare` skipped a `--labels` name whose journal was absent
-        # and wrote the shrunken fact set with no note; `side_engine_tasks.py` did the
-        # same and left T1 with zero cases while the page still advertised five tasks,
-        # which is live rather than historical here because the `guard-step0*` and
-        # `guard-confirm` journals are absent from this tree -- pre-fix its `--prepare`
-        # wrote 60 cases, T1 among them none, and exited 0. That file's scorer also
-        # built T1's ground labels from the same grounding check it then measures; the
-        # page now publishes that as a hand-vs-check split instead of silently
-        # re-labelling, because re-labelling is the operator's measurement and not a
-        # gate's. Rows with no task or no label are counted and named, a run where no
-        # variant answered refuses rather than printing a 0% arm beside two real ones,
-        # and a missing arm contests the three-way comparison. It drives the real
-        # `main()` with only the journal reader, the simulator and the grounding check
-        # patched, so no model, no binary and nothing fetched.
         # `test_io_backend_ab_verdict` is AUD-285, the same classifier's second
         # caller: the pread-vs-Metal I/O A/B compared raw text, parsed no footer,
         # wrote its artifact whatever happened and escaped a dead server as a
@@ -809,47 +725,6 @@ jobs:
         # no rate, 2 NOT MEASURED. It drives the real `main()` and the real runners
         # with only the process, the socket and the log patched, so no model, no
         # engine binary, no third-party server and nothing fetched.
-        # `test_side_engine_recall_verdict` is AUD-288, the same shape in the driver
-        # that decides whether a T7 judgement is worth 15.2 s. Its side-engine column
-        # was built from `(completion or "").upper().startswith("YES")`, so a run whose
-        # engine answered nothing scored as one that answered NO to everything -- a dead
-        # engine read as a wrong one -- and a group that left facts out ranked them the
-        # same way; the rates divided by however many questions survived, so an empty
-        # file printed `recall@1 0/0` twice and exited 0, and an unreadable file exited 1,
-        # the status a contested comparison carries. It now answers 0 every fair question
-        # answered in full, 1 a named question ran nothing / left facts unanswered / carried
-        # silent rows, 2 NOT MEASURED. Fixture `done.jsonl` files only: no model, no
-        # server, no engine binary and nothing fetched.
-        # `test_side_engine_wired_verdict` is AUD-289, the same shape in the driver that
-        # scores the 12 wired duplication and contradiction cases. It had no refusal path
-        # at all: `failures = 0` over an empty by-task map *is* its pass status, so a file
-        # with no rows printed a bare header and exited 0; totals were built from whatever
-        # rows arrived, so a task that never ran answered `T5: 8/8` and a group that died
-        # mid-case answered `T5: 5/5`; a blank completion printed MISS and still entered
-        # the denominator, a resumed run's duplicate row was judged twice, and a foreign
-        # jsonl's rows were scored against truths this file never authored. A missing path,
-        # a half-written line and a row with no prompt each escaped as a traceback at exit
-        # 1, the status a contested comparison carries, and a genuine disagreement answered
-        # 2, the code reserved for NOT MEASURED. It now answers from the 12 cases the
-        # driver itself prepared: 0 every case ran and matched, 1 a named case ran nothing
-        # / carried no judgement / was answered twice / came from elsewhere / disagreed,
-        # 2 NOT MEASURED. Fixtures only: no model, no server, no engine binary and nothing
-        # fetched.
-        # `test_side_engine_judges_verdict` is AUD-291, the same shape in the driver that
-        # runs one judge over the 60 authored side-engine cases. Its verdict was the
-        # negation of a coverage check: `1 if any(entry['refused'] ...) else 0` over a done
-        # file that holds no rows is False, so a judge that wrote nothing answered 0 -- and
-        # the same run printed `measured nothing: every request refused`, naming refusals
-        # when zero requests ran, so the message and the status disagreed about what had
-        # happened. Two answered rows of a 60-case run also answered 0: the job count reached
-        # the s/judgement rate but never the verdict. A missing done file raised
-        # `FileNotFoundError`, a half-written line `JSONDecodeError`, and a row with a task
-        # but no prompt `KeyError` out of the shared truth table -- each leaving exit 1, the
-        # status a contested comparison carries. It now answers 0 every job ran and was
-        # judged; 1 a named task ran no rows, or the rows scored do not cover the jobs the
-        # driver was handed, naming how many are missing or repeated; 2 NOT MEASURED, with
-        # the reason printed and no rates. Fixtures only: no model, no server, no engine
-        # binary and nothing fetched.
         # `test_watchdog_calibrate_verdict` is AUD-292, the threshold calibration for the
         # server's own watchdogs. It counted false positives for the loop and stub rules and
         # answered 0 -- while the stub rule's own row printed `no corpus`, because an empty
@@ -974,8 +849,7 @@ jobs:
         # b24d12f with no CI step naming it, so it ran on one laptop only.
         run: |
           cd benchmark
-          python3 -m unittest test_internal_speeds test_quant_perplexity_ab \
-            test_side_engine_judges test_side_engine_judges_verdict \
+          python3 -m unittest test_internal_speeds \
             test_watchdog_calibrate_verdict test_ane_sidecars_gate \
             test_python_resolver_gate \
             test_tinytitan_prefetch_trace_analysis \
@@ -1000,8 +874,6 @@ jobs:
             test_t28_distinct_expert_estimator \
             test_sampler_ab_verdict test_logged_metric_cells \
             test_knob_sweep_verdict test_guard_source_rate_verdict \
-            test_composite_split_verdict test_side_engine_recall_verdict \
-            test_side_engine_wired_verdict \
             test_hit_fixup_ab_verdict test_io_backend_ab_verdict \
             test_v42_control_plane_ab_verdict test_vs_competitors_verdict \
             test_flat_pair_cache_sim test_continuous_feeder_sim \
@@ -1110,6 +982,35 @@ jobs:
           exit(failures.zero? ? 0 : 1)
           RUBY
 
+  # The demo is a shipped release artifact, and its build scripts do not read a
+  # SwiftPM manifest: the strict standard (Swift 6, complete concurrency,
+  # -warnings-as-errors) lives only in those two scripts. No CI job compiled
+  # it, which is how the missing standard survived. Build a scratch library
+  # distribution and both link forms here; no model, no publish.
+  library-demo:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build a scratch distribution and both demo link forms
+        run: |
+          set -euo pipefail
+          # The scratch and the output must not share a parent: build_library.sh
+          # removes --out before staging, so a build directory inside it would
+          # be deleted with the products still inside.
+          scratch="$RUNNER_TEMP/library-demo-build"
+          dist="$RUNNER_TEMP/library-demo-dist"
+          tools/build_library.sh 0.0.0-ci --out "$dist" --scratch-path "$scratch"
+          examples/library-demo/build-static.sh "$dist"
+          examples/library-demo/build-dynamic.sh "$dist"
+          for demo in examples/library-demo/tinytitan-demo-static \
+                      examples/library-demo/tinytitan-demo-dynamic; do
+            archs="$(lipo -archs "$demo")"
+            [[ "$archs" == "arm64" ]] || { echo "::error::$demo is $archs, not arm64"; exit 1; }
+          done
+          otool -L examples/library-demo/tinytitan-demo-dynamic \
+            | grep -q '@rpath/libTinyTitanLib.dylib'
+
   # Separate job: the instrumented build plus the ~3.5x slower suite would
   # roughly double the main job's wall time, and its feedback is orthogonal to
   # a functional failure. Runs in parallel with `test`.
@@ -1143,9 +1044,6 @@ jobs:
           # it walks: a shallow clone would scan the tip and miss every commit
           # before it. 1643 commits / 27.7 MB of diff measured 2.5 s locally.
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -1173,16 +1071,3 @@ jobs:
           export PATH="$(python3 -m site --user-base)/bin:$PATH"
           echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
           pip-audit -r benchmark/requirements.txt
-      - name: Node dependency audit (npm audit over the plugin lockfiles)
-        # Both plugin packages' lockfiles are the pins `npm ci` enforces in the
-        # test job; `npm audit` reads them without an install (verified against
-        # a directory holding only the two files) and fails on any advisory at
-        # or above its default level. Dev-only advisories fail too — a plugin
-        # bundle ships whole, so its whole tree is the surface.
-        run: |
-          for plugin in plugins/dsh-*; do
-            [ -f "$plugin/package-lock.json" ] || continue
-            echo "::group::$plugin"
-            (cd "$plugin" && npm audit)
-            echo "::endgroup::"
-          done

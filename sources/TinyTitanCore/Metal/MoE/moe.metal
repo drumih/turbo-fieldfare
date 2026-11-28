@@ -851,6 +851,59 @@ kernel void moe_phase1_gate_up_act_u16load(
     if (lane == 0) acts[slot * moe_fc_f(F) + f] = half(moe_hidden_activation(gu.x) * gu.y);
 }
 
+// Maximum expert ids the by-id table addresses (one per expert).
+constant constexpr uint kMoEBlobTableEntries = 256;
+
+kernel void moe_phase1_gate_up_act_u16load_byid(
+    device const ulong* blob_table [[buffer(0)]],
+    constant ExpertOffsets& routed_offsets [[buffer(1)]],
+    device const uint* expert_ids [[buffer(2)]],
+    device const half* x [[buffer(3)]],
+    device half* acts [[buffer(4)]],
+    constant uint& D [[buffer(5)]],
+    constant uint& F [[buffer(6)]],
+    constant uint& top_k [[buffer(7)]],
+    device const uint* io_status [[buffer(8)]],
+    uint tg_idx [[threadgroup_position_in_grid]],
+    uint sg_idx [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]
+) {
+    if (!moe_io_ready(io_status)) return;
+    // Same arithmetic as moe_phase1_gate_up_act_u16load, with one difference:
+    // the blob is chosen by expert id through a device-address table instead of
+    // by the token's slot rank. The table is one 8-byte entry per expert, so a
+    // resident expert is reachable without re-encoding a 2 KB routed argument
+    // buffer for every token's top-k (AUD-0125).
+    constexpr uint rows_per_tg = 16;
+    threadgroup half xt[kMoEXMaxD];
+    const uint DD = moe_fc_d(D);
+    for (uint i = lane; i < DD; i += 32u) {
+        xt[i] = x[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const uint FF = moe_fc_f(F);
+    const uint rowg = tg_idx * rows_per_tg + sg_idx;
+    if (rowg >= moe_fc_top_k(top_k) * FF) return;
+    const uint slot = rowg / FF;
+    const uint f = rowg % FF;
+    const uint expert = expert_ids[slot];
+    if (expert >= kMoEBlobTableEntries) return;
+
+    device const uint8_t* base = reinterpret_cast<device const uint8_t*>(
+        static_cast<uintptr_t>(blob_table[expert]));
+    const ExpertOffsets re = routed_offsets;
+    const float2 gu = moe_int4_gate_up_rows_simd_tgmem_u16load(
+        xt, base + re.gate_W_off,
+        (device const bfloat*)(base + re.gate_s_off),
+        (device const bfloat*)(base + re.gate_b_off),
+        base + re.up_W_off,
+        (device const bfloat*)(base + re.up_s_off),
+        (device const bfloat*)(base + re.up_b_off),
+        f, DD, lane);
+    if (lane == 0) acts[slot * FF + f] = half(moe_hidden_activation(gu.x) * gu.y);
+}
+
 kernel void moe_phase1_gate_up_act_subset_u16load(
     device const RoutedBlobs& routed [[buffer(0)]],
     constant ExpertOffsets& routed_offsets [[buffer(1)]],
@@ -1299,14 +1352,13 @@ kernel void moe_phase1_gate_up_act_u16load_v2(
     }
 }
 
-// K2-Horizon's router selection.
+// A probe graph's router selection.
 //
 // This is not the Qwen softmax router. Scores are `sigmoid(logits)`; the bias
 // tensor is added ONLY to the ranking (it must not change the mixture weights);
 // the selected weights are the sigmoid scores renormalized over the top-k, then
-// multiplied by the family's `router_scaling_factor`. K2 uses the same
-// selection for its 100-expert MoE (top-8) and its 64-expert MoVA value router
-// (top-4), so the expert count and k are runtime arguments.
+// multiplied by the family's `router_scaling_factor`. The expert count and k
+// are runtime arguments.
 //
 // The order is the CPU reference's and `router_topk_select_kn`'s: descending
 // selection score, lower expert index on ties. One thread does the scan, which
@@ -1366,31 +1418,7 @@ kernel void k2_router_topk_select_kn(
     }
 }
 
-// The MoVA value epilogue.
-//
-// K2's sparse layers replace `v_proj` with four selected value experts, each
-// `hidden -> kvHeads * headDim`, activated with SiLU before weighting. The
-// four GEMVs are separate dispatches (they read different resident weights);
-// this kernel is the part that has to see all four at once: it applies SiLU
-// and the router weights and sums them into the value states.
-kernel void mova_combine_fp16(
-    device const half* experts [[buffer(0)]],   // [4][count]
-    device const half* weights [[buffer(1)]],   // [4]
-    device half*       out     [[buffer(2)]],   // [count]
-    constant uint&     count   [[buffer(3)]],
-    uint tid [[thread_position_in_grid]]
-) {
-    if (tid >= count) return;
-    float total = 0.0f;
-    for (uint slot = 0; slot < 4u; ++slot) {
-        const float v = float(experts[slot * count + tid]);
-        const float w = float(weights[slot]);
-        total += w * (v / (1.0f + exp(-v)));
-    }
-    out[tid] = half(total);
-}
-
-// K2's routed-expert sum: out += Σ_slot weight[slot] * expertOutput[slot][i].
+// The routed-expert sum: out += Σ_slot weight[slot] * expertOutput[slot][i].
 //
 // The expert GEMVs are separate dispatches (they read different resident
 // blobs), so each writes its own slot and this pass applies the router weight.
@@ -1412,11 +1440,11 @@ kernel void k2_moe_accumulate_fp16(
     out[tid] = half(float(out[tid]) + total);
 }
 
-// K2's fused routed-expert pass, written for its 768x2560 experts.
+// The fused routed-expert pass for a probe's wider experts.
 //
 // The Qwen fused kernels stage 16 rows of a 512-wide expert per threadgroup,
-// a shape K2 does not share: its experts are wider (2560) and taller (768), and
-// that staging loses more than it gains there. These two kernels keep one
+// a shape these experts do not share: they are wider (2560) and taller (768),
+// and that staging loses more than it gains there. These two kernels keep one
 // simdgroup per row and read the selected experts through argument buffers, so a
 // whole top-8 set costs two dispatches per layer instead of four per expert.
 constant uint K2_FUSED_BITS [[function_constant(120)]];
@@ -1554,69 +1582,5 @@ kernel void k2_moe_down(
     }
     if (lane == 0u) {
         out[row] = half(float(residual[row]) + total);
-    }
-}
-
-// K2's MoVA values with the router's choice resolved on the GPU. The four
-// value experts are resident, so instead of reading the selected ids back to
-// the CPU (which forces the value pass into its own command buffer) the kernel
-// indexes three per-expert offset tables into the shared resident buffer. The
-// GPU dependency is the selection kernel earlier in the same command buffer.
-kernel void k2_mova_values_routed(
-    device const uchar* resident          [[buffer(0)]],
-    device const ulong* weightOffsets     [[buffer(1)]],
-    device const ulong* scaleOffsets      [[buffer(2)]],
-    device const ulong* biasOffsets       [[buffer(3)]],
-    device const uint* selected           [[buffer(4)]],
-    device const half* x                  [[buffer(5)]],
-    device half* out                      [[buffer(6)]],
-    constant uint& D                      [[buffer(7)]],
-    constant uint& R                      [[buffer(8)]],
-    constant uint& topK                   [[buffer(9)]],
-    uint tg [[threadgroup_position_in_grid]],
-    uint sg [[simdgroup_index_in_threadgroup]],
-    uint lane [[thread_index_in_simdgroup]]
-) {
-    const uint row = tg * 8u + sg;
-    const uint slot = row / R;
-    if (slot >= topK) return;
-    const uint local = row - slot * R;
-    const uint id = selected[slot];
-    const uint bits = k2_fused_bits();
-    const uint groups = D / kMoEGroupSize;
-    const uint words = (D * bits) / 32u;
-    device const uint* vw =
-        (device const uint*)(resident + (size_t)weightOffsets[id]) + local * words;
-    device const bfloat* vs =
-        (device const bfloat*)(resident + (size_t)scaleOffsets[id]) + local * groups;
-    device const bfloat* vb =
-        (device const bfloat*)(resident + (size_t)biasOffsets[id]) + local * groups;
-    const uint elemsPerWord = 32u / bits;
-    const uint lanesPerGroup = kMoEGroupSize / elemsPerWord;
-    const uint groupsPerIteration = 32u / lanesPerGroup;
-    const uint wordsPerGroup = kMoEGroupSize / elemsPerWord;
-    const uint mask = (1u << bits) - 1u;
-    float acc = 0.0f;
-    for (uint base = 0; base < groups; base += groupsPerIteration) {
-        const uint group = base + lane / lanesPerGroup;
-        if (group >= groups) continue;
-        const uint localWord = lane % lanesPerGroup;
-        const uint word = group * wordsPerGroup + localWord;
-        const uint elementBase = group * kMoEGroupSize + localWord * elemsPerWord;
-        const uint vWord = vw[word];
-        float dot = 0.0f;
-        float sumX = 0.0f;
-        for (uint i = 0; i < elemsPerWord; ++i) {
-            const uint shift = i * bits;
-            const float xv = float(x[elementBase + i]);
-            dot = fma(float((vWord >> shift) & mask), xv, dot);
-            sumX += xv;
-        }
-        acc = fma(float(vs[group]), dot, acc);
-        acc = fma(float(vb[group]), sumX, acc);
-    }
-    acc = simd_sum(acc);
-    if (lane == 0u) {
-        out[row] = half(acc);
     }
 }

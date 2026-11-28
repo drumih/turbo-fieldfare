@@ -10,7 +10,6 @@ import Foundation
 import NIOCore
 import Testing
 
-@testable import TinyTitan
 @testable import TinyTitanLib
 @testable import TinyTitanServerCore
 @testable import TinyTitanCore

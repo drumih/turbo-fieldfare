@@ -34,6 +34,13 @@ public actor ContinuityEngine {
     /// outlived a later successful collapse would report an unbounded file
     /// where there is none.
     public internal(set) var compactionFailure: String?
+    /// A compaction owns the in-memory snapshot while it is being taken and
+    /// written. Journal appends wait for it, so no record can land in the file
+    /// after the snapshot was read but before the checkpoint replaced it —
+    /// a record the snapshot does not contain and the replacement would
+    /// discard.
+    var rewritingJournal = false
+    var journalRewriteWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(
         configuration: ContinuityConfiguration = ContinuityConfiguration(),
@@ -125,7 +132,15 @@ public actor ContinuityEngine {
         // A session boundary is the natural durability point: it is the
         // moment where losing the last few records would actually cost
         // something, and it is rare enough that the barrier is free.
-        try? await flush()
+        //
+        // The turn still completes: the reply is owed and the event is
+        // already in the log. What must not happen is the failure disappearing
+        // — `journalFailure` is how the service learns the file is behind.
+        do {
+            try await flush()
+        } catch {
+            journalWriteFailed(error)
+        }
         return session
     }
 
@@ -143,10 +158,26 @@ public actor ContinuityEngine {
     /// Waiting for deallocation is not a contract anyone can rely on.
     ///
     /// The engine keeps working afterwards; it simply stops persisting.
+    /// Flushes before it closes, and records a flush or close that fails on
+    /// `journalFailure` rather than reporting a clean shutdown. The engine
+    /// keeps working afterwards; it simply stops persisting.
+    ///
+    /// Non-throwing on purpose: every caller is a shutdown path, and a
+    /// caller that cannot close because the drive failed would be worse off.
+    /// The failure is not lost — it is on the engine's durable channel, which
+    /// the memory service reads and logs.
     public func shutDown() async {
-        try? await flush()
+        do {
+            try await flush()
+        } catch {
+            journalWriteFailed(error)
+        }
         guard let journal = journal as? FileJournal else { return }
-        try? await journal.shutDown()
+        do {
+            try await journal.shutDown()
+        } catch {
+            journalWriteFailed(error)
+        }
     }
 
     // MARK: - Recording
@@ -240,7 +271,19 @@ public actor ContinuityEngine {
             tags: tags,
             dependencies: dependencies,
             expectedVersion: expectedVersion)
-        _ = try? await sessionLog.recordMemoryWrite(sessionID: sessionID, item: result.item)
+        // Best-effort, and said: the fact is already written and its record
+        // carries the provenance the session event repeats, so failing the
+        // caller here would report a write that did land as one that did not.
+        // The event is still part of the log, and losing it means the replay
+        // cannot reconstruct this turn's history — so the failure goes on the
+        // engine's durability channel rather than nowhere. The error's
+        // description names the session or the kind, never the record's value.
+        do {
+            _ = try await sessionLog.recordMemoryWrite(
+                sessionID: sessionID, item: result.item)
+        } catch {
+            journalWriteFailed(error)
+        }
         return result
     }
 
@@ -305,52 +348,6 @@ public actor ContinuityEngine {
         try await memory.setStatus(
             taskID: taskID, namespace: namespace, key: key,
             status: .active)
-    }
-
-    // MARK: - Context
-
-    /// Build the block of text to put in front of the model.
-    ///
-    /// Records a `contextAssembled` event when a session is given, so the log
-    /// can later show what the model was looking at when it answered.
-    public func assembleContext(
-        taskID: UUID,
-        sessionID: UUID? = nil,
-        focus: String? = nil,
-        budget: ContextBudget? = nil,
-        query: MemoryQuery = .active
-    ) async throws -> ContextSnapshot {
-        guard let task = await sessionLog.task(taskID) else {
-            throw ContinuityError.unknownTask(taskID)
-        }
-        let effectiveBudget = budget ?? configuration.defaultBudget
-        let candidates = await memory.query(taskID: taskID, query)
-        let all = await memory.query(
-            taskID: taskID,
-            MemoryQuery(
-                statuses: [.active, .disputed],
-                order: .address))
-        var index: [String: MemoryItem] = [:]
-        for item in all { index[item.address] = item }
-        let turns =
-            effectiveBudget.recentTurnCount > 0
-            ? await sessionLog.turns(taskID: taskID, limit: effectiveBudget.recentTurnCount)
-            : []
-        let request = ContextRequest(
-            task: task,
-            sessionID: sessionID,
-            items: candidates,
-            index: index,
-            turns: turns,
-            budget: effectiveBudget,
-            focus: focus)
-        let snapshot = try assembler.assemble(request)
-        if let sessionID {
-            _ = try? await sessionLog.recordContextAssembled(
-                sessionID: sessionID,
-                snapshot: snapshot)
-        }
-        return snapshot
     }
 
     // MARK: - Reading the log
@@ -428,6 +425,13 @@ public actor ContinuityEngine {
     /// A collapse that lands is also the proof that the file stopped growing,
     /// so it clears `compactionFailure`.
     public func compactJournal() async throws {
+        // Admission first, then the snapshots: a write that is already in
+        // flight has already changed the stores, so a snapshot taken after it
+        // is admitted cannot miss it. A write admitted *after* this point
+        // waits for the replacement, which is what keeps it from landing in a
+        // file that is about to be replaced.
+        await beginJournalRewrite()
+        defer { endJournalRewrite() }
         let log = await sessionLog.snapshot()
         let store = await memory.snapshot()
         try await journal.compact(sessionLog: log, memory: store)

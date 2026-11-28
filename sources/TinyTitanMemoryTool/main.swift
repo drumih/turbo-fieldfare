@@ -28,6 +28,25 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+/// A diagnostic that does not change the command's answer or its exit status.
+///
+/// Used for a file the journal format could partly read: the facts shown are
+/// the ones that decoded, and hiding that would present an incomplete project
+/// as a whole one.
+func warn(_ message: String) {
+    FileHandle.standardError.write(Data("tinytitan-memory: \(message)\n".utf8))
+}
+
+/// Says, once, that a project file is missing complete records.
+func warnIfDamaged(_ file: MemoryProjectFile) {
+    guard !file.damagedRecordLines.isEmpty else { return }
+    let lines = file.damagedRecordLines.map(String.init).joined(separator: ", ")
+    warn(
+        "\(file.workspace) is incomplete: \(file.damagedRecordLines.count) complete "
+            + "record(s) did not decode (lines \(lines)); the facts shown are only "
+            + "what could be read")
+}
+
 var arguments = Array(CommandLine.arguments.dropFirst())
 var directory = MemoryProjectFile.defaultDirectory()
 if let index = arguments.firstIndex(of: "--dir") {
@@ -47,9 +66,19 @@ func projectName(_ raw: String) -> String {
 }
 
 func resolve(_ raw: String, in directory: URL) -> MemoryProjectFile {
-    let files = MemoryProjectFile.discover(in: directory)
-    switch MemoryProjectFile.resolve(projectName(raw), among: files) {
-    case .success(let file): return file
+    let discovery = MemoryProjectFile.discoverAll(in: directory)
+    if let failure = discovery.listingFailure {
+        fail("\(failure.url.path) could not be listed: \(failure.reason)")
+    }
+    if let failure = discovery.unlistableDirectories.first {
+        fail("\(failure.url.path) could not be listed: \(failure.reason)")
+    }
+    switch MemoryProjectFile.resolve(
+        projectName(raw), among: discovery.projects, broken: discovery.broken)
+    {
+    case .success(let file):
+        warnIfDamaged(file)
+        return file
     case .failure(let error): fail(error.description)
     }
 }
@@ -64,11 +93,21 @@ formatter.dateFormat = "yyyy-MM-dd HH:mm"
 
 switch command {
 case "projects":
-    let files = MemoryProjectFile.discover(in: directory)
-    guard !files.isEmpty else {
+    let discovery = MemoryProjectFile.discoverAll(in: directory)
+    // A directory that cannot be listed is not an empty directory: answering
+    // "no project files" over an unreadable path reports a fact nobody
+    // established. The same holds one level down, where the scan descends.
+    if let failure = discovery.listingFailure {
+        fail("\(failure.url.path) could not be listed: \(failure.reason)")
+    }
+    if let failure = discovery.unlistableDirectories.first {
+        fail("\(failure.url.path) could not be listed: \(failure.reason)")
+    }
+    guard !discovery.isEmpty else {
         print("no project files under \(directory.path)")
         exit(0)
     }
+    let files = discovery.projects
     print("\(directory.path)\n")
     func column(_ text: String, _ width: Int, right: Bool = false) -> String {
         let clipped = text.count > width ? String(text.prefix(width)) : text
@@ -91,6 +130,16 @@ case "projects":
             column("\(file.bytesOnDisk / 1024)K", 9, right: true),
             " \(formatter.string(from: file.modifiedAt))")
     }
+    // On stderr so the table stays machine-readable, and after it so a reader
+    // sees the rows first. A file that could not be read at all is named here
+    // rather than omitted: a present project that vanished from the listing is
+    // the one an operator cannot act on.
+    for file in discovery.broken {
+        warn(
+            "\(file.workspace) is present but could not be read: \(file.reason)\n"
+                + "Repair the file or remove it.")
+    }
+    for file in files { warnIfDamaged(file) }
 
 case "list":
     guard arguments.count >= 2 else { fail("list needs a project") }

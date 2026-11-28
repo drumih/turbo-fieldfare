@@ -37,6 +37,18 @@ public enum VerifiedInstallTool {
     public static let payloadMaxBytes: UInt64 = RepackPlanner.maximumPassthroughFileBytes
 
     public static func run(options: VerifyInstallOptions) throws -> VerifyInstallResult {
+        try run(options: options, recordedDirectory: nil)
+    }
+
+    /// `recordedDirectory` is where the receipt says the install will live once
+    /// a caller that builds elsewhere has renamed it into place. Verification
+    /// still reads `options.inputSSDAI`; only the binding (and the reported
+    /// receipt path) use the destination, because a receipt naming the scratch
+    /// directory is one the loader refuses after the swap (AUD-0076).
+    static func run(
+        options: VerifyInstallOptions,
+        recordedDirectory: String?
+    ) throws -> VerifyInstallResult {
         let access = try SSDAIDirectoryAccess(rootPath: options.inputSSDAI)
         let manifestPath = "manifest.json"
         try SSDAIPathValidator.validateRelativePath(
@@ -44,6 +56,13 @@ public enum VerifiedInstallTool {
         let manifestSize = try access.fileSize(manifestPath)
         let manifestSha = try access.hash(manifestPath, noCache: true)
         let manifest = try loadManifest(access: access)
+        // Structure before content. This order is deliberate and pinned by
+        // `PackedExpertWidthTests.aLayoutThatMisannotatesAnExpertIsRefusedBefore
+        // TheHashes`: a layout whose expert annotation lies about the width must
+        // be reported as a bad annotation, not as a corrupted file, even though
+        // both would be true. The trap that used to live here is fixed in
+        // `packedLayerCapacity`, and the format validator now runs over the same
+        // bytes (AUD-0073/0074); the order does not need to change for either.
         try validatePackedExpertLayout(access: access, manifest: manifest)
         try validateQuantAgainstResident(access: access, manifest: manifest)
 
@@ -87,7 +106,7 @@ public enum VerifiedInstallTool {
         let unexpectedEntries = try findUnexpectedEntries(access: access, manifest: manifest)
 
         let receiptData = try VerifiedInstallReceiptWriter.encode(
-            outputDir: access.rootPath,
+            outputDir: recordedDirectory ?? access.rootPath,
             manifestSha256: manifestSha,
             manifestSize: manifestSize,
             sourceRepoID: nil,
@@ -95,14 +114,36 @@ public enum VerifiedInstallTool {
             toolVersion: "TinyTitanRepack verify-install",
             files: files)
         let receiptPath =
-            access.rootPath
+            (recordedDirectory ?? access.rootPath)
             + "/" + VerifiedInstallReceiptWriter.fileName
-        try receiptData.write(to: URL(fileURLWithPath: receiptPath), options: .atomic)
+        // Written where the bytes are being verified, even when the receipt
+        // records where they will live after the caller's rename.
+        try receiptData.write(
+            to: URL(
+                fileURLWithPath: access.rootPath
+                    + "/" + VerifiedInstallReceiptWriter.fileName),
+            options: .atomic)
         return VerifyInstallResult(
             receiptPath: receiptPath,
             fileCount: files.count + 1,
             bytesVerified: bytesVerified,
             unexpectedEntries: unexpectedEntries)
+    }
+
+    /// The lines `--verify-install` prints, in order.
+    ///
+    /// The CLI prints these lines verbatim, so the test pins the text an
+    /// operator reads rather than only the array the tool computes (AUD-0075).
+    /// An ANE prefill sidecar is written into the install by a separate step
+    /// and is therefore not in the manifest; a bare "Verified" left that
+    /// directory looking attested when it never was.
+    package static func reportLines(_ result: VerifyInstallResult) -> [String] {
+        var lines = ["Verified \(result.fileCount) files (\(result.bytesVerified) bytes)"]
+        for entry in result.unexpectedEntries {
+            lines.append("Unattested entry (not in manifest): \(entry)")
+        }
+        lines.append("Receipt: \(result.receiptPath)")
+        return lines
     }
 
     static func validatePackedExpertLayout(inputSSDAI: String) throws {

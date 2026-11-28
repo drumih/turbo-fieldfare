@@ -12,17 +12,15 @@
 > replaces this file for every Zed user.
 <!-- agent-harnesses:end -->
 
-Swift and Metal inference for Qwen-family MoE and dense text models on Apple
-Silicon, streaming routed experts from SSD so a model larger than RAM still runs.
-Supports 4-bit and 8-bit builds of Qwen3.8-Flash-Next 125B-A6B,
-KAT-Coder-V2.5-Dev 35B-A3B, Qwen-AgentWorld 35B-A3B, Ornith 1.5 35B-A3B and
-Qwen 3.6 35B-A3B, plus the dense Qwen 3.5 2B/4B/9B on either engine, and
-Poolside Laguna-S-2.1 118B-A8B at 4 and 8 bits through its decode probe. **The README
-is the authority on which checkpoints and widths are supported** — it changes more
-often than this file, so do not treat any list here as the current matrix.
-`Qwen 3.5 <size> <bits>` (keys `qwen35-2b/4b/9b`) are dense: no routed experts,
-nothing streamed from SSD. Ornith 1.5 8-bit is the default install and the default
-golden target; 6-bit is a withdrawn legacy format.
+Swift and Metal inference for large MoE text models on Apple Silicon, streaming
+routed experts from SSD so a model larger than RAM still runs.
+**The shipped matrix is Ornith 1.5 35B-A3B 4-bit and the two Inkling 2 Mini
+installs** (Q4_K_XL GGUF and NVFP4), each served by its own TPP/1 plugin; the
+engines for Qwen 3.6/3.8, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna and
+the dense Qwen 3.5 family left the tree with TT-142. **The README is the authority on which checkpoints
+and widths are supported** — it changes more often than this file, so do not
+treat any list here as the current matrix. Ornith 1.5 4-bit is the default
+golden target; 8-bit is not shipped and 6-bit is a withdrawn legacy format.
 
 ## Working here
 
@@ -61,12 +59,13 @@ with a limits list — and the gap is fixed, not documented. The check is
 started; all ten rows must pass for every route a change touches, before a
 model is added, and before a release claims the route.
 
-The DeepSeek Harness integration is **a plugin we publish, not a harness we
-install**: `plugins/dsh-tinytitan` is installed into
-the user's own DSH profile (`dsh plugin --profile <name> add …`), and this project
-no longer bundles, downloads or pins a private DeepSeek Harness of its own. Keep it
-that way: no forking the harness, no GUI code in this tree, no private `~/.tinytitan`
-harness install, and nothing here may depend on a window existing.
+**DeepSeek Harness support was retired on 2026-11-26.** The
+`plugins/dsh-tinytitan` bundle and its `tools/dsh_route.sh` writer were removed;
+this project does not bundle, download or pin a DeepSeek Harness, and it has no
+DSH profile install. The `plugins/opencode-tinytitan/` provider config remains a
+client of the local server. Do not add a DSH bundle back: no forking the harness,
+no GUI code in this tree, no private `~/.tinytitan` harness install, and nothing
+here may depend on a window existing.
 
 **One toolchain, and it is a hard rule: Xcode 27 / Swift 6.4.** Nothing else is
 supported — not an earlier 6.x, not a later one — because every guarantee in this
@@ -100,21 +99,20 @@ before reporting done:
 
 ## Layout and commands
 
-`sources/` holds one directory per SwiftPM target. `sources/TinyTitan/` is the
-runtime; `sources/TinyTitanFormat/` plus `sources/TinyTitanKernelsC/` are its
-format types and C kernels. `sources/TinyTitanRepack/`, `sources/TinyTitanCLI/` and
+`sources/` holds one directory per SwiftPM target. `sources/Engines/` holds the
+shipped engine plugins (Ornith 1.5 4-bit, the two Inkling 2 Mini installs);
+`sources/TinyTitanFormat/` plus
+`sources/TinyTitanKernelsC/` are the format types and C kernels. `sources/TinyTitanRepack/`, `sources/TinyTitanCLI/` and
 `sources/TinyTitanServer/` hold the installer, CLI and loopback server; each of
 those three is a thin executable over a `*Core` library target
 (`TinyTitanRepackCore`, `TinyTitanCLICore`, `TinyTitanServerCore`).
 `sources/TinyTitanVariants/` is the engine-factory surface shared by the
-library product and the CLI, and `sources/TinyTitanCPUEngine/` is the dense CPU
-backend plus its public `CPUEngine` facade. `sources/TinyTitanMemory/` and `sources/ContinuityCore/` are persistent
+library product and the CLI. `sources/TinyTitanMemory/` and `sources/ContinuityCore/` are persistent
 agent memory, `sources/TinyTitanMemoryTool/` inspects it (executable
 `tinytitan-memory`), `sources/ContinuityDemo/` is the memory demo executable,
 `sources/TinyTitanBench/` plus `sources/TinyTitanValidation/` are the benchmark
 driver and the validation/reference target. An executable target keeps its
-top-level or `@main` entry in `Command/`; `plugins/dsh-tinytitan/` is the DeepSeek
-Harness bundle (route writer + quiet compaction). `examples/embedded/` is the
+top-level or `@main` entry in `Command/`. `examples/embedded/` is the
 consumer package that proves another package can depend on this one, built by
 `tools/embedded-dependency-check.sh`. `docs/repository-layout.md` has
 the conventions, `tests/` mirrors `sources/` path for path for the runtime and
@@ -145,7 +143,7 @@ publish a change means both, whether or not the change touched the wiki.
 ```bash
 swift build -c release
 swift run -c release TinyTitanCLI \
-  --model models/qwen3.5_4B_4Bit \
+  --model models/ornith-1.5_35B_A3B_4Bit \
   --prompt "The capital of France is" \
   --max-new 64
 ```
@@ -200,8 +198,8 @@ The tree ships two products on one branch, `main` — one tree, one release tag,
 one CI, and separate surfaces:
 
 - **The library — `TinyTitanLib` (`sources/TinyTitanLib/`).** The supported
-  surface an embedder depends on: `Engine`, `Session`, `CPUEngine` (the dense
-  CPU facade), `EngineConfiguration`, `CachePrecision`, `ChatMessage`,
+  surface an embedder depends on: `Engine`, `Session`,
+  `EngineConfiguration`, `CachePrecision`, `ChatMessage`,
   `GenerationOptions`, the event/summary types and `TinyTitanError`. Every other declaration in that target is `package` on
   purpose: `public` there is a promise, so nothing becomes `public` by accident.
 - **The engine — the executables** (`TinyTitanCLI`, `TinyTitanServer`,
@@ -228,16 +226,17 @@ Rules that follow, and that need a decision recorded in
    tag; there is no second version to keep in step.
 
 **The product carries the factory surface.** `TinyTitanLib` the *product* names
-four targets: `TinyTitanLib`, `TinyTitanLegacyEngine`, `TinyTitanVariants` and
-`TinyTitanCPUEngine`. `TinyTitanVariants` is the 7.0 engine-factory surface —
-the selection table, the variant factories and the dense CPU selection — and it
-is a separate target precisely so that `TinyTitanLib` itself still imports no
-engine module while the CLI and an embedder can construct a variant engine. A single-model front end calls
+`TinyTitanLib` and `TinyTitanVariants` (beside `TinyTitanCore` and
+`TinyTitanPluginAPI`). `TinyTitanVariants` is the engine-factory surface — the
+plugin registry and the shipped selection table — and it is a separate target
+precisely so that `TinyTitanLib` itself still imports no engine module while the
+CLI and an embedder can construct an engine. A single-model front end calls
 `EngineFactories.routingFactory(directoryURL:)`; the server's router uses the
-same table. The dense CPU engine is the CPU target's `CPUEngine` over the
-`CPUModelBackend` the server also serves, through the same `Session`; the CLI
-selects it with `--engine cpu`. Do not move variant construction back into
-`TinyTitanServerCore`, and do not let the facade re-export it.
+same resolution. The dense CPU engine and its public `CPUEngine` facade left the
+product with TT-142 slice (b) on 2026-11-28 (`docs/plan-embedded-library.md`):
+no dense install is shipped, so the promise had no subject. Do not move engine
+construction back into `TinyTitanServerCore`, and do not let the facade
+re-export it.
 
 **Every model is an engine plugin (TPP/1, 2026-11-24).** A model joins
 TinyTitan through `TinyTitanPluginAPI`: one standalone library target, compiled
@@ -245,9 +244,10 @@ in, importing only the plugin API, `TinyTitanCore` and system frameworks, with
 all its tuning and customization inside it. The host resolves an install only
 through `PluginRegistry` (`EngineFactories.pluginRegistry`). The spec is
 `docs/plugin-api-v1.md`, and `sources/Plugins/TemplatePlugin` is the golden base
-a new plugin is copied from. Engines not yet migrated run behind labelled
-adapters in `TinyTitanVariants` until their plugin lands (TT-132); the
-`variant-isolation` gate also holds `sources/Plugins/` to the plugin rule.
+a new plugin is copied from. Every shipped family is a plugin; there is no
+fallback adapter, and an install no plugin claims is refused by name
+(TT-142, 2026-11-27). The `variant-isolation` gate also holds
+`sources/Plugins/` to the plugin rule.
 
 ## Models
 
@@ -274,8 +274,8 @@ fix, not a mode to offer. The raw Inkling folders `models/inkling-2-mini` and
 installs under TT-121 and then removed.
 
 ```bash
-swift run -c release TinyTitanRepack --model ornith15-8bit --output models/ornith-1.5_35B_A3B_8Bit
-swift run -c release TinyTitanRepack --model ornith15-8bit --output models/ornith-1.5_35B_A3B_8Bit --resume
+swift run -c release TinyTitanRepack --model ornith15 --output models/ornith-1.5_35B_A3B_4Bit
+swift run -c release TinyTitanRepack --model ornith15 --output models/ornith-1.5_35B_A3B_4Bit --resume
 ```
 
 An installed model's `verified-install.json` receipt is bound to the absolute path
@@ -285,7 +285,7 @@ corruption and does not need a re-download — re-issue the receipt in place
 (re-hashes the payload against the manifest and rebinds it to the current path):
 
 ```bash
-swift run -c release TinyTitanRepack --verify-install --input-ssdai models/qwen3.5_4B_4Bit
+swift run -c release TinyTitanRepack --verify-install --input-ssdai models/inkling-2-mini_NVFP4
 ```
 
 Never hand-edit the receipt to match the new path: the path binding is what detects
@@ -313,29 +313,26 @@ like `--filter` through. Run only one CLI or model-using test at a time.
 stays model-free while the contract stays runnable:
 
 ```bash
-TINYTITAN_LIBRARY_CONTRACT_MODEL=models/qwen3.5_4B_4Bit \
+TINYTITAN_LIBRARY_CONTRACT_MODEL=models/inkling-2-mini_NVFP4 \
   swift test --no-parallel --filter LibraryContractTests
 ```
 
 Run it when touching `Engine`/`Session` lifetime or concurrency: it is the only
 thing that checks two engines on one device, cancellation and `unload()`.
 
-**Ad-hoc model runs use the 4B or 9B, not the 2B, unless the task says
-otherwise.** That means any run that exercises a code path against a live model —
-a feature check, a live end-to-end, a hand-driven probe:
-`models/qwen3.5_4B_4Bit` or `models/qwen3.5_9B_4Bit`, the 4B first when only one
-is needed. The 2B loads in seconds and is still the wrong instrument for a
-code-under-test run: it echoes the prompt, needs `--thinking off` for a direct
-answer, and its summaries are thin, so a real defect and a 2B limitation look
-alike. Its 2026-11-16 install was also dead — zeroed weights returned repeated
-`!` until both widths were rebuilt on 2026-11-20 (TT-098) — which is why older
-notes read as if the 2B itself failed arithmetic. Reach
-for it only when the small model *is* the subject — its own limits, its own
-behaviour — and say in the report that it was deliberate. This does not change the
-golden-baseline targets below, which are what they are.
+**Ad-hoc model runs use a shipped install, and the smaller Inkling first.**
+That means any run that exercises a code path against a live model — a feature
+check, a live end-to-end, a hand-driven probe: `models/inkling-2-mini_NVFP4` (or
+`models/inkling-2-mini_GGUF-Q4`) when one is needed, `models/ornith-1.5_35B_A3B_4Bit`
+when the 35B MoE path is the subject. A note that uses a dense Qwen 3.5 install
+is describing history: the family and its engines left the tree with TT-142
+slice (b) on 2026-11-28, and the 2B's 2026-11-16 install was dead in any case —
+zeroed weights returned repeated `!` until both widths were rebuilt on 2026-11-20
+(TT-098). This does not change the golden-baseline targets below, which are what
+they are.
 
-`tools/lint.sh` runs the twenty checks CI enforces beyond the compiler — the
-first fifteen are project-specific probes, the last five are pinned third-party
+`tools/lint.sh` runs the nineteen checks CI enforces beyond the compiler — the
+first fifteen are project-specific probes, the last four are pinned third-party
 linters:
 
 - `force-cast` — no `as!` / `try!` under `sources/` without a
@@ -356,11 +353,11 @@ linters:
   input.
 - `func-length` — no function over 120 lines without an inline `lint:allow-long
   <reason>`. The ratchet file `tools/func-length-baseline.txt` carries the
-  audited exemptions (21 rows: 13 from the formatter sweep that expanded
-  their bodies, and 8 verbatim copies of >120-line engine functions into the
-  shipped GPU variant and the shared dense-GPU variant — 7.0 duplication,
-  spec §1.2; the as-is GGUF decoder's AUD-025 row was dropped when its
-  pipeline split into per-layer helpers), and the gate fails on a stale
+  audited exemptions (13 rows: 9 from the formatter sweep that expanded
+  their bodies, and 4 verbatim copies of >120-line engine functions into the
+  shipped GPU variant — 7.0 duplication, spec §1.2; the as-is GGUF decoder's
+  AUD-025 row was dropped when its pipeline split into per-layer helpers, and
+  the four dense-GPU copies left with that engine), and the gate fails on a stale
   exemption row as well as on a new offender.
 - `file-length` — no production source under `sources/` over 500 physical lines,
   comments and blanks included; `tests/` is organised by the suite it covers and
@@ -377,8 +374,7 @@ linters:
   at nothing on a newer toolchain or at a stale binary on this one.
 - `stdout-clean` — no `print`, `debugPrint` or `standardOutput` write anywhere in
   the target closure `Package.swift` gives the `TinyTitanLib` **product** — the
-  facade plus `TinyTitanLegacyEngine`, `TinyTitanVariants` and
-  `TinyTitanCPUEngine` — resolved from the manifest rather than listed, so a
+  facade plus `TinyTitanVariants` — resolved from the manifest rather than listed, so a
   target added to the product enters the gate on the commit it enters the
   library. `library-facade` already holds rule 1 over the
   `TinyTitanLib` directory alone; the closure is where the rule actually bites,
@@ -403,13 +399,11 @@ linters:
   assert what the name promises, gate it with `.enabled(if:)`, or delete it. Like
   `test-skip` it fails when its own counter measured no bodies rather than
   reporting ok over a scan that ran on nothing.
-- `library-facade` — every `public` declaration in `TinyTitanLib` **and the
-  `CPUEngine` facade target** is on the measured allowlist
-  (`tools/library-facade-baseline.txt`). `public` there is a promise to an
-  embedder, so a new one is a deliberate act: `FACADE_UPDATE=1` re-measures the
-  list, and a decision belongs in `docs/plan-embedded-library.md` before it is
-  used to silence the gate. The CPU backend behind `CPUEngine` is `package`, so
-  it does not enter the promise by accident.
+- `library-facade` — every `public` declaration in `TinyTitanLib` is on the
+  measured allowlist (`tools/library-facade-baseline.txt`). `public` there is a
+  promise to an embedder, so a new one is a deliberate act: `FACADE_UPDATE=1`
+  re-measures the list, and a decision belongs in
+  `docs/plan-embedded-library.md` before it is used to silence the gate.
 - `docs` — a documented count, name, sha or table must match the repository, via
   `tools/docs-facts.py`. This is what catches the class the audit kept finding:
   a gate name in `AGENTS.md` that `tools/lint.sh` does not accept, and a restated
@@ -433,50 +427,48 @@ linters:
   system frameworks) — never another variant, never a runtime target (7.0 spec
   §3). An empty scan is a failure, not a pass.
 - `shellcheck` (pinned 0.11.0), `swiftlint` (pinned 0.65.1, `--strict`),
-  `swift-format` (the committed `.swift-format`), `javascript` (each plugin
-  package's own eslint + prettier) and `python` (pinned ruff, plus a parse at the
-  declared 3.13 floor). Each pins its tool version and fails when another is on
-  `PATH`.
+  `swift-format` (the committed `.swift-format`) and `python` (pinned ruff, plus
+  a parse at the declared 3.13 floor). Each pins its tool version and fails when
+  another is on `PATH`.
 
 `tools/lint.sh <mode>` runs a single check (`force-cast`, `unbounded-read`,
 `func-length`, `sendable`, `converter`, `arch-path`, `stdout-clean`, `test-skip`,
-`shell`, `shellcheck`, `swiftlint`, `swift-format`, `javascript`, `python`,
+`shell`, `shellcheck`, `swiftlint`, `swift-format`, `python`,
 `core-purity`, `variant-isolation`;
-`format` and `js` are aliases).
+`format` is an alias).
 
-In a fresh checkout the `javascript` check needs the plugin package's
-dependencies first — `npm ci` in `plugins/dsh-tinytitan/` (CI installs it before
-the gate); without it the check
-fails with that command in its message and every other check still runs. The
-`converter` check is the same kind of dependency: it needs `numpy` and the
-converter module, so `python3 -m pip install -r benchmark/requirements.txt`
-first (CI installs those pins in the lint job too), and it fails with that
-command in its message rather than skipping.
+The `converter` check needs `numpy` and the converter module, so
+`python3 -m pip install -r benchmark/requirements.txt` first (CI installs those
+pins in the lint job too), and it fails with that command in its message rather
+than skipping.
 
 `tools/golden-baseline.sh --check <target>` compares greedy, fixed-seed generation
 against `benchmark/golden/`. It is the only check that exercises real inference, so
 run it for any change to the runtime or the model-load path — the unit tests never
-load a model. Ornith 1.5 8-bit (`8`) is the default target; bare `4` still means
-Ornith 1.5 4-bit. It counts as a model run: apply the preconditions above first. A
+load a model. `ornith-4` (bare `4`) is the default target and the only Ornith
+one the shipped matrix has; `inkling2-gguf-q4` and `inkling2-nvfp4` are the
+other two. It counts as a model run: apply the preconditions above first. A
 baseline is valid for one (machine, build, model) triple; re-capture only for a
 deliberate numerics change, never to make a mismatch go away.
 
 The converter's core python suites, run together — the same runs CI makes:
 
-    cd benchmark && python3 -m unittest test_prepare_qwen38 test_qwen38_resume_e2e \
-      test_prepare_qwen35 test_prepare_agentworld
+    cd benchmark && python3 -m unittest test_prepare_agentworld \
+      test_agentworld_resume_e2e test_tinytitan_quant_fidelity test_two_bit_pack
 
-`test_prepare_qwen38` pins the pieces (shard validation, the constants gate, the
-retry loop) in a second. `test_qwen38_resume_e2e` runs `main()` end to end against a
-synthetic checkpoint served from 127.0.0.1 — real `curl` downloads into a scratch
-directory with transfers dropped, truncated, stalled, 404'd and range-refused, a real
-`SIGKILL` mid-conversion, a truncated adopted shard, a table reused in place or
-copied across a mounted disk image — and asserts that every recovery ends with the
-same snapshot a clean run produces. `test_prepare_agentworld` covers the
-Qwen3.5-MoE per-expert fusion at both widths from a synthetic in-memory shard
-(issue #19). None fetches a real shard, so they are safe in CI and take about half a
-minute. Run all three after any change to the converter, the resume path, the n-gram
-table or the download loop; they need `numpy`, `safetensors` and `ml_dtypes`, which
+`test_prepare_agentworld` covers the Qwen3.5-MoE per-expert fusion at both widths
+from a synthetic in-memory shard (issue #19). `test_agentworld_resume_e2e` runs the
+same converter's `main()` end to end against a synthetic checkpoint served from
+127.0.0.1 — real `curl` downloads into a scratch directory with transfers dropped,
+truncated, stalled, 404'd and range-refused, a real `SIGKILL` mid-conversion, a
+truncated adopted shard, a table reused in place or copied across a mounted disk
+image — and asserts that every recovery ends with the same snapshot a clean run
+produces. `test_tinytitan_quant_fidelity` pins the dequantise-and-compare checker's
+verdict, and `test_two_bit_pack` the tiered converter's 4-bit to 2-bit remap; both
+are pure-numpy over in-memory arrays. None fetches a real shard, so they are safe in
+CI and take about fifteen seconds together. Run all four after any change to the
+converter, the resume path, the n-gram table or the download loop; they need
+`numpy`, `safetensors` and `ml_dtypes`, which
 `benchmark/requirements.txt` pins and the runner does not carry — CI installs them
 into a venv first.
 

@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import TinyTitanCore
 
-@testable import TinyTitan
 @testable import TinyTitanLib
 @testable import TinyTitanServerCore
 import TinyTitanVariants
@@ -120,7 +119,8 @@ struct RoutingStubFailure: Error {}
 enum RoutingFixture {
     /// A binary-thinking GPU install at the house settings.
     static let alpha = ModelCatalog.Entry(
-        id: "alpha_4-Bit", name: "Alpha 35B", kind: .gpu(.qwen36), quant: 4,
+        id: "alpha_4-Bit", name: "Alpha 35B",
+        kind: .gpu(family: "qwen36", reasoning: .binaryThinking), quant: 4,
         path: URL(fileURLWithPath: "/models/alpha_4Bit"),
         sampling: .house)
     /// An effort-level GPU install whose card publishes two rows: the
@@ -128,31 +128,31 @@ enum RoutingFixture {
     /// `ModelFamily.qwen38flash.engineSamplingProfile` derives for the real
     /// catalog — so a thinking-off request samples the instruct row.
     static let flash = ModelCatalog.Entry(
-        id: "flash_8-Bit", name: "Flash 125B", kind: .gpu(.qwen38flash), quant: 8,
+        id: "flash_8-Bit", name: "Flash 125B",
+        kind: .gpu(
+            family: "qwen38flash",
+            reasoning: .thinkingWithEffortLevels(
+                defaultEffort: .xhigh, supported: [.low, .medium, .xhigh])), quant: 8,
         path: URL(fileURLWithPath: "/models/flash_8Bit"),
         sampling: SamplingProfile(
             temperature: 0.7, topK: 20, topP: 0.80, presencePenalty: 1.5,
             thinking: ThinkingDefaults(
                 enabledByDefault: true, temperature: 1.0, topK: 20, topP: 0.95,
                 presencePenalty: 0)))
-    /// A dense Qwen 3.5 install: the one shape both engines implement, so it
-    /// is listed once and reachable as `@gpu` (its default) and `@cpu`.
-    static let dense = ModelCatalog.Entry(
-        id: "dense-2b_4-Bit", name: "Dense 2B", kind: .gpu(.qwen35Dense), quant: 4,
-        path: URL(fileURLWithPath: "/models/dense_2B_4Bit"),
-        sampling: .house, engines: [.gpu, .cpu])
-
-    /// A CPU snapshot, whose context the CPU engine caps.
+    /// An install whose own manifest caps the context below the server's
+    /// window: the shape that made the request bound belong to the model.
+    static let smallContext = 32_768
     static let small = ModelCatalog.Entry(
-        id: "small-2b", name: "Small 2B", kind: .cpu(.qwen35Dense), quant: 8,
+        id: "small-2b", name: "Small 2B",
+        kind: .gpu(family: "qwen36", reasoning: .binaryThinking), quant: 8,
         path: URL(fileURLWithPath: "/models/small_2B_8Bit"),
         sampling: .house,
-        contextLimit: 262_144)
+        contextLimit: smallContext)
 
     static var catalog: ModelCatalog {
         ModelCatalog(
             directory: URL(fileURLWithPath: "/models"),
-            entries: [alpha, flash, small, dense])
+            entries: [alpha, flash, small])
     }
 
     static let configuredContext = 65_536

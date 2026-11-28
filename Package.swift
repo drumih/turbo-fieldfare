@@ -42,21 +42,21 @@ let package = Package(
         // `@rpath/libTinyTitanLib.dylib` so the published file can carry the
         // plain name).
         // `TinyTitanVariants` is the engine-factory surface: it selects the
-        // 7.0 variant for an install (or the 6.x engine where none ships) and
-        // is in the product so an embedder and the CLI can both construct an
-        // engine without importing the server. `TinyTitanLib` itself still
-        // imports no engine module; the product is the bundle.
+        // plugin or 7.0 variant for an install and is in the product so an
+        // embedder and the CLI can both construct an engine without importing
+        // the server. `TinyTitanLib` itself still imports no engine module; the
+        // product is the bundle.
         .library(
             name: "TinyTitanLib",
             targets: [
-                "TinyTitanLib", "TinyTitanCore", "TinyTitanLegacyEngine", "TinyTitanVariants",
-                "TinyTitanCPUEngine", "TinyTitanPluginAPI",
+                "TinyTitanLib", "TinyTitanCore", "TinyTitanVariants",
+                "TinyTitanPluginAPI",
             ]),
         .library(
             name: "TinyTitanLibDynamic", type: .dynamic,
             targets: [
-                "TinyTitanLib", "TinyTitanCore", "TinyTitanLegacyEngine", "TinyTitanVariants",
-                "TinyTitanCPUEngine", "TinyTitanPluginAPI",
+                "TinyTitanLib", "TinyTitanCore", "TinyTitanVariants",
+                "TinyTitanPluginAPI",
             ]),
         // Each engine plugin is a library of its own (TPP/1): built and tested
         // standalone, compiled into the products above.
@@ -127,11 +127,10 @@ let package = Package(
                 .linkedFramework("Accelerate")
             ]
         ),
-        // The generic library the 7.0 variants share: bounded reads, concurrency,
-        // hardware and the tool-call parsers. Model knowledge stays out —
-        // docs/plan-tinytitan-7-engine.md §1.3 — and the core-purity gate enforces
-        // it. The tokenizer cluster stays in `TinyTitan` until its internal
-        // GF* coupling is split (tracker row TT-073 records the finding).
+        // The generic library the shared engines use: bounded reads, concurrency,
+        // hardware, the tokenizer cluster and the tool-call parsers. Model
+        // knowledge stays out — docs/plan-tinytitan-7-engine.md §1.3 — and the
+        // core-purity gate enforces it.
         .target(
             name: "TinyTitanCore",
             dependencies: [
@@ -141,60 +140,6 @@ let package = Package(
             ],
             path: "sources/TinyTitanCore",
             resources: [.copy("Metal")],
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        // The first 7.0 engine variant (plan task 5). A variant target imports
-        // only the generic library — the variant-isolation gate enforces it.
-        .target(
-            name: "Qwen35Dense2B4Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense2B4Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .target(
-            name: "Qwen35Dense2B8Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense2B8Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .target(
-            name: "Qwen35Dense4B4Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense4B4Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .target(
-            name: "Qwen35Dense4B8Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense4B8Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .target(
-            name: "Qwen35Dense9B4Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense9B4Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .target(
-            name: "Qwen35Dense9B8Bit",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC"],
-            path: "sources/Engines/Qwen35Dense9B8Bit",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        // The shared config-driven dense-GPU engine (TT-097 Task 12): one
-        // target for the whole dense Qwen 3.5 family, geometry taken from each
-        // install's manifest (`numExperts == 0` makes the same graph dense),
-        // refusing non-dense installs by name. A spec-sanctioned copy of the
-        // shipped variant's engine — the variant-isolation rule forbids a
-        // cross-variant import.
-        .target(
-            name: "DenseGPU",
-            dependencies: [
-                "TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC",
-                .product(name: "Tokenizers", package: "swift-transformers"),
-                "TinyTitanPluginAPI",
-            ],
-            path: "sources/Engines/DenseGPU",
             swiftSettings: tinytitanLanguageStandard
         ),
         .target(
@@ -241,17 +186,6 @@ let package = Package(
             path: "sources/Engines/Inkling2GGUFQ4",
             swiftSettings: tinytitanLanguageStandard
         ),
-        .target(
-            name: "TinyTitan",
-            dependencies: [
-                "TinyTitanCore",
-                "TinyTitanFormat",
-                "TinyTitanKernelsC",
-                .product(name: "Tokenizers", package: "swift-transformers"),
-            ],
-            path: "sources/TinyTitan",
-            swiftSettings: tinytitanLanguageStandard
-        ),
         // The supported facade an embedder links: the generation orchestrator,
         // prompt shaping and templating, with no NIO and no HTTP. It depends on
         // the engine and the format reader and on nothing else in this package.
@@ -259,43 +193,23 @@ let package = Package(
         // drift from what the server actually needs.
         .target(
             name: "TinyTitanLib",
-            dependencies: ["TinyTitanCore", "TinyTitanFormat"],
+            dependencies: ["TinyTitanCore"],
             path: "sources/TinyTitanLib",
             swiftSettings: tinytitanLanguageStandard
         ),
-        .target(
-            name: "TinyTitanLegacyEngine",
-            dependencies: ["TinyTitanCore", "TinyTitan", "TinyTitanLib"],
-            path: "sources/TinyTitanLegacyEngine",
-            swiftSettings: tinytitanLanguageStandard
-        ),
         // The factory surface a single-model front end and an embedder use:
-        // the 7.0 variant selection table plus the CPU dense selection. It
-        // lives outside `TinyTitanServerCore` because both the CLI and the
-        // library product need it, and the server must not be the only way to
-        // reach a variant engine.
+        // the plugin registry and the shipped selection table. It lives
+        // outside `TinyTitanServerCore` because both the CLI and the library
+        // product need it, and the server must not be the only way to reach an
+        // engine.
         .target(
             name: "TinyTitanVariants",
             dependencies: [
-                "TinyTitanCore", "TinyTitanLib", "TinyTitanLegacyEngine",
-                "Ornith35B4Bit", "DenseGPU", "Inkling2GGUFQ4", "Inkling2NVFP4",
+                "TinyTitanCore", "TinyTitanLib",
+                "Ornith35B4Bit", "Inkling2GGUFQ4", "Inkling2NVFP4",
                 "TinyTitanPluginAPI", "TemplatePlugin",
-                "Qwen35Dense2B4Bit", "Qwen35Dense2B8Bit",
-                "Qwen35Dense4B4Bit", "Qwen35Dense4B8Bit",
-                "Qwen35Dense9B4Bit", "Qwen35Dense9B8Bit",
             ],
             path: "sources/TinyTitanVariants",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        // The CPU dense backend, shared by the server and the library's CPU
-        // facade.
-        .target(
-            name: "TinyTitanCPUEngine",
-            dependencies: [
-                "TinyTitanCore", "TinyTitanLib",
-                "TinyTitanLegacyEngine", "TinyTitanVariants",
-            ],
-            path: "sources/TinyTitanCPUEngine",
             swiftSettings: tinytitanLanguageStandard
         ),
         .target(
@@ -314,11 +228,10 @@ let package = Package(
             name: "TinyTitanCLICore",
             // The CLI is a front end of the library (phase A2 of
             // `docs/plan-embedded-library.md`), so it depends on the facade it
-            // drives. `TinyTitan` stays for the few value types `Args` parses.
+            // drives.
             dependencies: [
-                "TinyTitanCore", "TinyTitan", "TinyTitanLib", "TinyTitanLegacyEngine",
+                "TinyTitanCore", "TinyTitanLib",
                 "TinyTitanVariants", "TinyTitanPluginAPI",
-                "TinyTitanCPUEngine",
             ],
             path: "sources/TinyTitanCLI",
             exclude: ["Command"],
@@ -376,8 +289,6 @@ let package = Package(
             dependencies: [
                 "TinyTitanCore",
                 "TinyTitanLib", "TinyTitanPluginAPI",
-                "TinyTitan",
-                "TinyTitanLegacyEngine",
                 "TinyTitanMemory",
                 // The variant selection table lives in `TinyTitanVariants`
                 // now, so the server, the CLI and the library product share
@@ -385,7 +296,6 @@ let package = Package(
                 // the variant-isolation rule; only a variant may not import
                 // the server.
                 "TinyTitanVariants",
-                "TinyTitanCPUEngine",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
@@ -396,8 +306,9 @@ let package = Package(
         .executableTarget(
             name: "TinyTitanServer",
             dependencies: [
-                "TinyTitanServerCore", "TinyTitanVariants", "TinyTitanCPUEngine",
-                "TinyTitanPluginAPI",
+                "TinyTitanServerCore", "TinyTitanVariants",
+                "TinyTitanPluginAPI", "TinyTitanCore",
+                "TinyTitanLib", "TinyTitanMemory",
             ],
             path: "sources/TinyTitanServer/Command",
             swiftSettings: tinytitanLanguageStandard
@@ -405,8 +316,8 @@ let package = Package(
         .executableTarget(
             name: "TinyTitanBench",
             dependencies: [
-                "TinyTitanCore", "TinyTitan", "TinyTitanLib", "TinyTitanLegacyEngine",
-                "TinyTitanVariants",
+                "TinyTitanCore", "TinyTitanLib",
+                "TinyTitanVariants", "TinyTitanValidationSupport",
             ],
             path: "sources/TinyTitanBench",
             swiftSettings: tinytitanLanguageStandard
@@ -415,29 +326,6 @@ let package = Package(
             name: "TinyTitanValidationSupport",
             dependencies: ["TinyTitanCore"],
             path: "sources/TinyTitanValidation/Support",
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .testTarget(
-            name: "TinyTitanTests",
-            dependencies: [
-                "TinyTitanVariants",
-                .product(name: "yyjson", package: "yyjson"),
-                "Qwen35Dense2B4Bit",
-                "Qwen35Dense2B8Bit",
-                "Qwen35Dense4B4Bit", "Qwen35Dense4B8Bit",
-                "Qwen35Dense9B4Bit", "Qwen35Dense9B8Bit",
-                "TinyTitanCore",
-                "TinyTitan", "TinyTitanFormat", "TinyTitanValidationSupport",
-                "TinyTitanRepackCore", "TinyTitanCLICore", "TinyTitanLib",
-            ],
-            path: "tests/TinyTitan",
-            resources: [
-                .copy("Tokenization/Fixtures"),
-                .copy("Runtime/qwen38_tensor_names.txt"),
-                .copy("Runtime/ple_golden.json"),
-                .copy("Infrastructure/ModelIO/GGUFDequantVectors.txt"),
-                .copy("Infrastructure/ModelIO/GGUFTokenizerVectors.json"),
-            ],
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(
@@ -465,17 +353,19 @@ let package = Package(
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(
-            name: "Qwen35Dense2B4BitTests",
-            dependencies: [
-                "Qwen35Dense2B4Bit", "TinyTitanCore", .product(name: "yyjson", package: "yyjson"),
-            ],
-            path: "tests/Engines/Qwen35Dense2B4Bit",
-            swiftSettings: tinytitanLanguageStandard
+            name: "TinyTitanBenchTests",
+            dependencies: ["TinyTitanBench", "TinyTitanCore"],
+            path: "tests/TinyTitanBench"
+        ),
+        .testTarget(
+            name: "TinyTitanValidationTests",
+            dependencies: ["TinyTitanValidationSupport"],
+            path: "tests/TinyTitanValidation"
         ),
         .testTarget(
             name: "Ornith35B4BitTests",
             dependencies: [
-                "Ornith35B4Bit", "TinyTitan", "TinyTitanCore",
+                "Ornith35B4Bit", "TinyTitanCore",
                 .product(name: "yyjson", package: "yyjson"),
             ],
             path: "tests/Engines/Ornith35B4Bit",
@@ -501,18 +391,11 @@ let package = Package(
         ),
         .testTarget(
             name: "Inkling2GGUFQ4Tests",
-            dependencies: ["Inkling2GGUFQ4", "TinyTitan", "TinyTitanCore", "TinyTitanPluginAPI"],
+            dependencies: [
+                "Inkling2GGUFQ4", "TinyTitanCore", "TinyTitanPluginAPI",
+            ],
             path: "tests/Engines/Inkling2GGUFQ4",
             resources: [.copy("Fixtures")],
-            swiftSettings: tinytitanLanguageStandard
-        ),
-        .testTarget(
-            name: "DenseGPUTests",
-            dependencies: [
-                "DenseGPU", "TinyTitanCore", "TinyTitan",
-                .product(name: "yyjson", package: "yyjson"),
-            ],
-            path: "tests/Engines/DenseGPU",
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(
@@ -532,15 +415,11 @@ let package = Package(
                 "TinyTitanPluginAPI",
                 "TinyTitanLib",
                 "TinyTitanMemory",
-                // `GenerationDefaults.Sampling`, so the mapper tests can pin
-                // that an omitted field follows the served model's profile
-                // rather than a hardcoded house default.
-                "TinyTitan",
                 // The factory surface the selection tests pin; its own
                 // target names the variant modules, so the tests import one
                 // module instead of eight.
                 "TinyTitanVariants",
-                "TinyTitanCPUEngine",
+                "Ornith35B4Bit",
                 .product(name: "NIOEmbedded", package: "swift-nio"),
             ],
             path: "tests/TinyTitanServer",
@@ -555,7 +434,10 @@ let package = Package(
             name: "TinyTitanLibTests",
             dependencies: [
                 .product(name: "yyjson", package: "yyjson"),
-                "TinyTitanCore", "TinyTitanLib", "TinyTitan", "TinyTitanLegacyEngine",
+                "TinyTitanCore", "TinyTitanLib",
+                // The identity surface: a resolved plugin declares its
+                // install's catalog id and name (TT-134 group f).
+                "TinyTitanPluginAPI",
                 // The contract suite builds engines the way an embedder does,
                 // through the variant selection table.
                 "TinyTitanVariants",

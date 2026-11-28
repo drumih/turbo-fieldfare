@@ -116,8 +116,15 @@ extension MemoryService {
         // The background sweep goes first: it drives the same engine, and a
         // judgement must not be in flight while the weights are released.
         await retrievalHinter?.shutdown()
-        for workspace in workspaces.values {
-            await workspace.engine?.shutDown()
+        for (scope, entry) in workspaces {
+            await entry.engine?.shutDown()
+            // A flush or close that failed during shutdown is on the engine's
+            // durability channel, and this is the last moment anyone can read
+            // it. Not reporting it would make the process exit a clean one.
+            // `journalFailed` is silent when there is nothing to say and logs
+            // at most once per workspace, so a failure already reported during
+            // the session is not repeated here.
+            _ = await journalFailed(in: scope)
         }
         workspaces.removeAll()
         lastUsed.removeAll()
@@ -157,9 +164,19 @@ extension MemoryService {
     /// prompt and reply are journaled on a path where no caller sees the
     /// write fail.
     func journalFailed(in scope: MemoryScope) async -> Bool {
-        guard let store = workspaces[scope]?.store as? ContinuityStore,
-            let failure = await store.journalFailure
-        else { return false }
+        guard let store = workspaces[scope]?.store as? ContinuityStore else { return false }
+        // A replay that skipped complete records is not a durability failure:
+        // the writes that reached the file are durable. It does mean the store
+        // in RAM is missing facts the file still holds, and that the file
+        // cannot be compacted until someone decides, so the workspace does not
+        // report itself complete.
+        if let damage = await store.journalDamage {
+            if reportedJournalFailures.insert(scope).inserted {
+                log(.degraded(operation: "journal-damage", detail: damage))
+            }
+            return true
+        }
+        guard let failure = await store.journalFailure else { return false }
         if reportedJournalFailures.insert(scope).inserted {
             log(.degraded(operation: "journal", detail: failure))
         }

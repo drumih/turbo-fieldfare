@@ -1,10 +1,10 @@
 # Engine plugins: TinyTitan Plugin Protocol v1
 
 Status: **design, 2026-11-24; TPP/1.0 implemented (TT-130)**: the API target,
-the registry, the template plugin and the Inkling 2 Q4 plugin. The
-specification is `docs/plugin-api-v1.md`. Tracker: TT-130 (protocol and
-host), TT-131 (conformance kit), TT-132 (migrate the shipped engines), TT-133
-(out-of-tree plugins).
+the registry, the template plugin and a plugin for every shipped family
+(TT-142, 2026-11-27). The specification is `docs/plugin-api-v1.md`. Tracker:
+TT-130 (protocol and host), TT-131 (conformance kit), TT-132 (migrate the
+shipped engines), TT-133 (out-of-tree plugins).
 
 ## Goal
 
@@ -63,7 +63,7 @@ what a plugin protocol has to remove:
 |---|---|---|
 | Engine selection | `EngineFactories.gpuSelection` / `gpuFactory(directoryURL:)` — a hand-written switch on `ModelFamily` and model-id prefixes | a new `isInkling2Q4` branch in two functions |
 | Family identity | the 6.x `ModelFamily` enum, read by the catalog (`ModelCatalog.Kind.gpu(ModelFamily)`), reasoning fallback, generation defaults (9 files outside the runtime) | a separate reasoning path in `singleModelReasoning`; not in the catalog at all (TT-126) |
-| Front-end branches | `TinyTitanServer/Command/main.swift` and the CLI main: 18 model-specific branches (K2 probe, Inkling routes, GGUF, CPU) | its own branch until TT-122 removed it |
+| Front-end branches | `TinyTitanServer/Command/main.swift` and the CLI main: the model-specific branches (Inkling routes, GGUF, CPU) | its own branch until TT-122 removed it |
 | Chat format | `TokenizerDialect` enum in Core with 45 `dialect ==`/`switch` sites, copied into each variant's decoder | a new enum case, edits to the renderer, the decoder (and its two copies in the Ornith and dense variants), the JSON table |
 | Prompt cache | ChatML continuation bridges and checkpoint markers keyed on ChatML's message-start token in `TinyTitanLib` | a dialect guard, then `PromptMessageMarkers` |
 | Tokenizer source | `GFTokenizer.tokenizerFolder` assumes `tokenizer/` in the install | a `tokenizerFolder` factory hook |
@@ -152,7 +152,7 @@ to open a turn). `AssistantStreamParser` is the shape `StructuredAssistantDecode
 → `[StructuredAssistantEvent]`.
 
 Core ships **reference dialects**, not an enum: `ChatMLDialect` (the Qwen
-families), `K2Dialect`, `InklingDialect`. A plugin picks one or brings its own;
+families) and `InklingDialect`. A plugin picks one or brings its own;
 adding a dialect touches no host file. The `TokenizerDialect` enum and its 45
 switch sites go away, and so do the copies of the decoder in the variant
 targets, because the decoder is the dialect's.
@@ -343,7 +343,7 @@ The order is chosen so each step is shippable and bit-identical:
 3. **TT-132: dialects become `ChatDialect` values.**
    - Delete `TokenizerDialect` and the decoder copies.
    - Migrate engines one per commit: Inkling Q4, then Ornith, then dense Qwen,
-     then the 6.x engine (as `LegacyPlugin`), then K2 and the CPU engine.
+     then the 6.x engine (as `LegacyPlugin`), then the CPU engine.
    - Then delete `gpuSelection`, the `main.swift` model branches and
      `ModelFamily` outside the 6.x runtime.
 4. **The Inkling NVFP4 engine (TT-125) is the first engine written directly as
@@ -380,10 +380,11 @@ The order is chosen so each step is shippable and bit-identical:
      the backend).
    - What the remaining 50 files reach, by owner:
      - **Side routes (TT-127)**: `Inkling2GGUFSession` and its parser and
-       format; the K2 probe (`K2GraphProbe`, `K2Model`, `K2Snapshot`);
-       Nemotron (`NemotronInstall`, `NemotronMetalGraph`, ...); `GGUFDecoder`.
-       These are deleted with their routes or become plugins; they are not
-       ported into Core.
+       format; `GGUFDecoder`. These are deleted with their routes or become
+       plugins; they are not ported into Core. (The K2 probe and Nemotron were
+       in this list and are gone: K2 left the shipped matrix on 2026-11-27
+       (TT-086), and Nemotron was deleted from the tree on 2026-11-27
+       (TT-055).)
      - **The 6.x dense CPU engine** (`CPUQwen35`, `AffineSnapshot`,
        `SideEngine`, `CPUModelFamily`): no longer served (slice 2). Still
        reached by the memory side engine (`SideEngineService`,
@@ -394,9 +395,19 @@ The order is chosen so each step is shippable and bit-identical:
        `RealForwardRunner`, `RuntimeConfiguration`, `KVCacheManager`,
        `StreamingMTPDecoder`, the expert-I/O types. This is the code the
        families not on disk (Qwen 3.8, KAT, AgentWorld, Ornith 8-bit, Laguna)
-       run on. It moves, as one engine target that imports only Core, under
-       `sources/Engines/`, so each later plugin copies from it the way the
-       Ornith plugin did.
+       run on. **Moved 2026-11-26 (TT-134 group e, code only):** the whole
+       former `sources/TinyTitan` target is now `sources/Engines/Legacy6xRuntime`,
+       one engine target that imports only the generic library
+       (`TinyTitanCore`, `TinyTitanFormat`, `TinyTitanKernelsC`, Metal and the
+       tokenizer package), so each later plugin copies from it the way the
+       Ornith plugin did. The move is a `git mv` plus the module/import rename;
+       no type, numeric or adapter behaviour changed. The target also still
+       carries the 6.x CPU engine, the GGUF decoder and the Laguna
+       probe route, because their closure is entangled with `Model`'s graph
+       (the GGUF and per-family validation files): separating those is
+       TT-121/TT-132 work, not a pure move. The host files that still reach the runtime now import
+       `Legacy6xRuntime`; TT-134's remaining rows decide whether each is ported
+       or deleted.
      - **Host model knowledge**: `ModelFamily`, `ManifestReader`,
        `ManifestIdentity`, per-family `GenerationDefaults`. In 7.x a plugin
        declares these (identity and `SamplingProfile` in its load plan), so
@@ -407,11 +418,50 @@ The order is chosen so each step is shippable and bit-identical:
        `ManagedModelBackend` (`PreadExpertStreamer`, `ResidentBuffer`),
        `ServerCoordinator` (`ForwardStepGate`), and the bench's kernel
        benchmarks.
-   - Done when no host or plugin target imports `TinyTitan` (6.x) and the
-     6.x adapter is gone.
+   - Done 2026-11-27 (TT-142): no host or plugin target imports the 6.x
+     runtime; the runtime and its adapter are deleted. See the decision below.
 
 Each step is gated by the full lint set, the unit suites, the golden baselines
 of every installed model, and api-feature-check 10/10 on the engines it touches.
+
+## Decision 2026-11-27 (TT-142): the 6.x runtime and adapter leave the product
+
+The shipped matrix is exactly three installs, and every one of them is served
+by its own TPP/1 plugin:
+
+| Shipped model | Width | Plugin |
+|---|---|---|
+| Ornith 1.5 35B-A3B | 4-bit | `Ornith35B4BitPlugin` |
+| Inkling 2 Mini (Q4_K_XL GGUF) | Q4 | `Inkling2GGUFQ4Plugin` |
+| Inkling 2 Mini (NVFP4 checkpoint) | NVFP4 | `Inkling2NVFP4Plugin` |
+
+The 6.x MoE runtime (`sources/Engines/Legacy6xRuntime`, 279 files) and
+`TinyTitanLegacyEngine` (8 files) served only families outside that matrix —
+Qwen 3.8 Flash Next, Qwen 3.6/Ornith 8-bit, KAT-Coder, AgentWorld, Laguna and
+the GGUF as-is route. They were kept as the phase-2 porting surface on the
+assumption that a family would migrate off them; instead every shipped family
+gained a plugin, so the runtime had no supported caller left. It was deleted
+whole rather than migrated: porting it would have preserved code for models
+this project does not support, which is the drift TT-142 exists to remove.
+
+The adapter was also the registry's fallback (`MatchStrength.fallback`). With
+it gone there is no fallback engine: `PluginRegistry.resolve` throws
+`noPlugin` for an install no plugin claims, and the catalog, doctor, CLI and
+server report that refusal by name instead of loading an engine for an
+unsupported family. Supported routes are unchanged — they were already served
+by their plugins — and the full suite plus the 19 lint gates are the check.
+
+Delete-only sibling: `TinyTitanLib/LegacyRuntimeBoundaryTests` pinned the
+adapter boundary; with no importers there is nothing to pin, and the compiler
+is the gate. The dense Qwen 3.5 engine code (`DenseGPU` and the six
+`Qwen35Dense*`) was **not** part of this decision; it was TT-142 slice (b).
+
+**Update 2026-11-28 — slice (b) is done.** The owner retracted the
+`CPUEngine` library promise and deleted the dense family: `DenseGPU`, the six
+dense variants, `DenseQwen35Plugin`, `TinyTitanCPUEngine` and the CPU routes
+left the tree because no dense install is in the shipped matrix. The decision
+record is `docs/plan-embedded-library.md`; a dense family returns as one TPP/1
+plugin if anyone asks.
 
 ## Risks and open questions
 
@@ -421,9 +471,8 @@ of every installed model, and api-feature-check 10/10 on the engines it touches.
   the golden and paired benchmarks of step 1 catch it.
 - **Batched decode across plugins.** `produceBatch` is per runner, so batching
   stays within one model; cross-model batching is out of scope.
-- **The 6.x engine as one plugin.** It serves several families; it registers one
-  plugin with a probe per family it still owns, until those families have
-  their own plugins.
+- **The 6.x engine as one plugin — closed 2026-11-27.** No shipped family used
+  it, so it was deleted rather than migrated into a plugin (TT-142).
 - **Who owns a manifest family.** Two plugins may claim `inkling2`, for the Q4
   and NVFP4 installs; `probe` keys on quant scheme as well, and a tie is an
   error by design.

@@ -16,7 +16,7 @@
 #   stdout-clean        no stdout write anywhere in the library product's target closure
 #   silent-test-skip    no env/capability-shaped early return in tests/ (see below)
 #   test-hollow         no @Test body that cannot fail (see below)
-#   library-facade      TinyTitanLib + CPUEngine public surface allowlisted; no NIO import,
+#   library-facade      TinyTitanLib public surface allowlisted; no NIO import,
 #                       no stdout write (AGENTS.md "Two products" rules 1 and 3)
 #   docs                a documented count, mode name, tag->commit sha, ledger
 #                       commit reference or table shape must match what the
@@ -25,7 +25,6 @@
 #   shell-lint          shellcheck warnings-as-errors over every script, pinned version
 #   swiftlint           SwiftLint violations-as-errors under the committed config
 #   swift-format        formatting enforced under the committed .swift-format
-#   javascript          eslint + prettier --check over the plugin packages, pinned
 #   python              ruff check + ruff format --check under pyproject.toml,
 #                       with the pinned ruff version
 #   core-purity         TinyTitanCore carries no model knowledge (7.0 spec §1.3)
@@ -554,7 +553,7 @@ check_unchecked_sendable() {
 # without them used to print "SKIP: ... (converter deps unavailable)" and exit 0
 # — which is the exact shape of the defect this gate hunts: everything reads
 # green while nothing was checked. Missing dependencies now name the install
-# command, the way the javascript gate names `npm ci`.
+# command, the way this gate names the install command.
 #
 # Opting out: `ALLOW_MISSING_CONVERTER_DEPS=1 tools/lint.sh` for a run that
 # cannot install them (a machine with no numpy for the width this check needs).
@@ -744,11 +743,11 @@ for index, (kind, start) in enumerate(spans):
         deps += re.findall(r'\.target\(name:\s*"([^"]+)"', text)
     targets[name.group(1)] = (kind, path.group(1), deps)
 
-# The roots are the TinyTitanLib *product* targets, not the facade target:
-# the product now carries the legacy engine, the variant factories and the CPU
-# engine, all of which an embedder links, so a stdout write in any of them is a
-# stdout write in the library. The product is read from the manifest so a
-# target added to it enters this gate on the same commit.
+# The roots are the TinyTitanLib *product* targets, not the facade target: the
+# product carries the variant factories and the plugin API, all of which an
+# embedder links, so a stdout write in any of them is a stdout write in the
+# library. The product is read from the manifest so a target added to it enters
+# this gate on the same commit.
 ROOT_TARGET = "TinyTitanLib"
 product = re.search(
     r'\.library\(\s*name:\s*"TinyTitanLib",\s*targets:\s*\[(.*?)\]',
@@ -1403,82 +1402,9 @@ check_swift_format() {
   return 0
 }
 
-# --- javascript -------------------------------------------------------------
-# The two DSH plugin packages are npm packages with no runtime dependencies.
-# ESLint and Prettier are pinned exactly in each package.json and locked in its
-# package-lock.json, so `npm ci` reproduces the toolchain byte-for-byte; this
-# gate FAILS when the installed versions differ from those pins instead of
-# skipping, and it fails when a package has no toolchain installed at all.
-ESLINT_PIN="10.11.0"
-PRETTIER_PIN="3.9.9"
-NODE_FLOOR="22"
-
-check_javascript() {
-  echo "== javascript: eslint + prettier --check over the plugin packages (pinned $ESLINT_PIN/$PRETTIER_PIN) =="
-  if ! command -v node >/dev/null 2>&1; then
-    echo "  FAIL: node is not installed; the plugin packages need Node $NODE_FLOOR or newer"
-    status=1
-    return 1
-  fi
-  local node_version node_major
-  node_version="$(node --version)"
-  node_major="${node_version#v}"
-  node_major="${node_major%%.*}"
-  if [ "$node_major" -lt "$NODE_FLOOR" ]; then
-    echo "  FAIL: node $node_version is installed, the packages declare engines.node >=$NODE_FLOOR"
-    status=1
-    return 1
-  fi
-  local package name eslint prettier version output checked=0
-  for package in "$ROOT"/plugins/dsh-*; do
-    [ -f "$package/package.json" ] || continue
-    name="$(basename "$package")"
-    eslint="$package/node_modules/.bin/eslint"
-    prettier="$package/node_modules/.bin/prettier"
-    if [ ! -x "$eslint" ] || [ ! -x "$prettier" ]; then
-      echo "  FAIL: $name has no installed toolchain; run: (cd ${package#"$ROOT"/} && npm ci)"
-      status=1
-      return 1
-    fi
-    version="$("$eslint" --version | tr -d 'v')"
-    if [ "$version" != "$ESLINT_PIN" ]; then
-      echo "  FAIL: $name has eslint $version, this gate pins $ESLINT_PIN"
-      status=1
-      return 1
-    fi
-    version="$("$prettier" --version)"
-    if [ "$version" != "$PRETTIER_PIN" ]; then
-      echo "  FAIL: $name has prettier $version, this gate pins $PRETTIER_PIN"
-      status=1
-      return 1
-    fi
-    if ! output="$(cd "$package" && "$eslint" . 2>&1)"; then
-      printf '%s\n' "$output" | head -20
-      echo "  FAIL: $name: eslint findings (fix: npm run lint, then npm run format)"
-      status=1
-      return 1
-    fi
-    if ! output="$(cd "$package" && "$prettier" --check . 2>&1)"; then
-      printf '%s\n' "$output" | head -20
-      echo "  FAIL: $name: formatting drift (fix: npm run format)"
-      status=1
-      return 1
-    fi
-    checked=$((checked + 1))
-    echo "  ok: $name (node $node_version, eslint $ESLINT_PIN, prettier $PRETTIER_PIN)"
-  done
-  if [ "$checked" -eq 0 ]; then
-    echo "  FAIL: no plugin package found under plugins/"
-    status=1
-    return 1
-  fi
-  return 0
-}
-
 # --- library facade ----------------------------------------------------------
 # `AGENTS.md`'s "Two products, one repository" makes three promises about
-# `sources/TinyTitanLib/` (and the `CPUEngine` facade), the surface an embedder
-# depends on: `public` there is
+# `sources/TinyTitanLib/`, the surface an embedder depends on: `public` there is
 # deliberate ("nothing becomes `public` by accident", rule 3), the library
 # "imports no NIO" and keeps stdout clean (rule 1). Measured 2026-10-06 all
 # three held and none of them was enforced anywhere: `tools/lint.sh` had
@@ -1510,7 +1436,6 @@ import os, re, sys
 root = os.environ["ROOT"]
 libs = [
     os.path.join(root, "sources", "TinyTitanLib"),
-    os.path.join(root, "sources", "TinyTitanCPUEngine"),
     # TPP/1 (TT-130): the plugin API is a promise to a plugin author.
     os.path.join(root, "sources", "TinyTitanPluginAPI"),
 ]
@@ -1570,7 +1495,7 @@ PY
 }
 
 check_library_facade() {
-  echo "== library-facade: the TinyTitanLib + CPUEngine + plugin API surface must be chosen, not inherited =="
+  echo "== library-facade: the TinyTitanLib + plugin API surface must be chosen, not inherited =="
   local raw rc scanned current unresolved
   raw="$(measure_library_facade)"
   rc=$?
@@ -1582,7 +1507,7 @@ check_library_facade() {
   scanned="$(echo "$raw" | sed -n 's/^SCANNED://p' | tail -1)"
   if [ -z "$scanned" ] || [ "$scanned" -eq 0 ] 2>/dev/null; then
     echo "  FAIL: no Swift files were scanned under the facade targets."
-    echo "        Expected ~30 in TinyTitanLib and ~3 in CPUEngine; check ROOT."
+    echo "        Expected ~30 in TinyTitanLib and a few in the plugin API; check ROOT."
     status=1
     return
   fi
@@ -1615,7 +1540,7 @@ check_library_facade() {
     new="$(comm -13 <(echo "$baseline") <(echo "$current"))"
     if [ -n "$new" ]; then
       echo "$new" | sed 's/^/  NEW: /'
-      echo "  FAIL: these are public in TinyTitanLib/CPUEngine and not in the allowlist."
+      echo "  FAIL: these are public in TinyTitanLib/plugin API and not in the allowlist."
       echo "        Make them package, or add them to ${FACADE_BASELINE#$ROOT/}"
       echo "        in the same PR that argues for them."
       status=1
@@ -1672,7 +1597,7 @@ check_core_purity() {
     return
   fi
   local hits found=0
-  hits=$(grep -rnEi 'qwen36|qwen38|qwen35|qwen4flash|ornith|agentworld|katcoder|laguna|nemotron|k2horizon|deepseek|ModelFamily|ModelProfile|ModelCatalog' "$dir" --include='*.swift' 2>/dev/null)
+  hits=$(grep -rnEi 'qwen36|qwen38|qwen35|qwen4flash|ornith|agentworld|katcoder|laguna|deepseek|ModelFamily|ModelProfile|ModelCatalog' "$dir" --include='*.swift' 2>/dev/null)
   local hit file rest line above
   while IFS= read -r hit; do
     [ -z "$hit" ] && continue
@@ -1718,7 +1643,7 @@ check_variant_isolation() {
       case "$imp" in
         TinyTitanCore|TinyTitanFormat|Metal|MetalKit|Foundation|Accelerate|Compression|SystemPackage|Darwin|Synchronization|IOKit|TinyTitanKernelsC) ;;
         TinyTitan|TinyTitanLib|TinyTitanServerCore|TinyTitanRepackCore|TinyTitanCLICore) bad=1 ;;
-        TinyTitanVariants|TinyTitanLegacyEngine|TinyTitanCPUEngine) bad=1 ;;
+        TinyTitanVariants) bad=1 ;;
         *)
           # Another variant or plugin target: a sibling directory under
           # sources/Engines or sources/Plugins (TPP/1: a plugin is standalone).
@@ -1771,12 +1696,12 @@ check_docs() {
 
 # Modes come in two shapes: one per check under its short name, plus the longer
 # names the usage header above and `AGENTS.md` teach (`unchecked-sendable`,
-# `silent-test-skip`, `shell-portability`, `shell-lint`, `format`, `js`). Four of
+# `silent-test-skip`, `shell-portability`, `shell-lint`, `format`). Four of
 # them were documented and *not runnable* — `tools/lint.sh shell-portability`, the
 # exact name in `AGENTS.md`, exited 2 — which is what `tools/lint.sh docs` now
 # refuses. Every spelling must appear in the unknown-check message below.
 case "$want" in
-  all)         check_force_cast; check_unbounded_metadata_read; check_func_length; check_file_length; check_unchecked_sendable; check_converter_expert_order; check_arch_path; check_library_stdout; check_silent_test_skip; check_test_hollow; check_library_facade; check_docs; check_shell_portability; check_shellcheck; check_swiftlint; check_swift_format; check_javascript; check_python; check_core_purity; check_variant_isolation ;;
+  all)         check_force_cast; check_unbounded_metadata_read; check_func_length; check_file_length; check_unchecked_sendable; check_converter_expert_order; check_arch_path; check_library_stdout; check_silent_test_skip; check_test_hollow; check_library_facade; check_docs; check_shell_portability; check_shellcheck; check_swiftlint; check_swift_format; check_python; check_core_purity; check_variant_isolation ;;
   force-cast)  check_force_cast ;;
   unbounded-read) check_unbounded_metadata_read ;;
   func-length) check_func_length ;;
@@ -1798,12 +1723,10 @@ case "$want" in
   swiftlint)   check_swiftlint ;;
   swift-format) check_swift_format ;;
   format)      check_swift_format ;;
-  javascript)  check_javascript ;;
-  js)          check_javascript ;;
   python)      check_python ;;
   core-purity) check_core_purity ;;
   variant-isolation) check_variant_isolation ;;
-  *) echo "unknown check: $want (all|force-cast|unbounded-read|func-length|file-length|sendable|unchecked-sendable|converter|arch-path|stdout-clean|test-skip|silent-test-skip|test-hollow|library-facade|docs|shell|shell-portability|shellcheck|shell-lint|swiftlint|swift-format|format|javascript|js|python|core-purity|variant-isolation)" >&2; exit 2 ;;
+  *) echo "unknown check: $want (all|force-cast|unbounded-read|func-length|file-length|sendable|unchecked-sendable|converter|arch-path|stdout-clean|test-skip|silent-test-skip|test-hollow|library-facade|docs|shell|shell-portability|shellcheck|shell-lint|swiftlint|swift-format|format|python|core-purity|variant-isolation)" >&2; exit 2 ;;
 esac
 
 exit $status

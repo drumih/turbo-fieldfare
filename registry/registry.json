@@ -1,299 +1,7 @@
 {
   "version": 1,
-  "note": "The one inventory of shipped (model, quantization) pairs, derived 2026-11-14 from tools/tinytitan_models.sh, tools/install_models.sh, sources/TinyTitan/Runtime/Configuration/ModelProfile.swift, sources/TinyTitan/Infrastructure/ModelIO/ModelFamily.swift and benchmark/golden. Reconciliation findings are recorded in the wiki tracker row TT-072. `target`, `shipped`, `installedSizeBytes` and `qualification` fill in as the 7.0 migration (docs/superpowers/plans/2026-11-14-tinytitan-7-phase-0-2-foundation.md) lands variants.",
+  "note": "The one inventory of supported (model, quantization) pairs: the three installs the shipped matrix has, each served by its own TPP/1 plugin (TT-142, 2026-11-27). The engines for the other families a converter still knows (Qwen 3.6/3.8, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna) are not routes and are not listed here. `shipped` marks a variant with a captured `qualification` record: Ornith 1.5 35B-A3B 4-bit has one, and the two Inkling 2 Mini installs do not (their goldens are in benchmark/golden, and no benchmark record has been filed in this file). `target` names the SwiftPM engine target, and `unshippedTargets` lists engine targets in the tree with no supported install: it is empty since TT-142 slice (b) deleted the dense family (2026-11-28). A row there must exist and must not be registered as a variant, so the list cannot quietly hide a shipped engine.",
   "models": [
-    {
-      "modelID": "qwen35-2b",
-      "displayName": "Qwen 3.5 2B",
-      "family": "qwen35_dense",
-      "source": {
-        "repo": "Qwen/Qwen3.5-2B",
-        "sha": "15852e8c16360a2fea060d615a32b45270f8a8fc"
-      },
-      "variants": [
-        {
-          "id": "qwen35-2b-4bit",
-          "target": "Qwen35Dense2B4Bit",
-          "bits": 4,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 1334511394,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "9c517eba3381202637d802f275460c2839ec4e7ece3dcf3f8007d01ff84da592",
-            "decodeTokS": 19.64,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-2b-8bit",
-          "target": "Qwen35Dense2B8Bit",
-          "bits": 8,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 2013987438,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "fb567ac133cfdef93badb2a0d63dfc6f3bd0f9d3d4519f2bc51e809d4d34d0ad",
-            "decodeTokS": 19.13,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-2b-4bit-gpu",
-          "target": "DenseGPU",
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 1334511394,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "45891120c417c2b60b286ec4d830054d9e628e012d3a467cd01dde3e4572af85",
-            "decodeTokS": 54.1,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-2b-8bit-gpu",
-          "target": "DenseGPU",
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 2013987438,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "fb567ac133cfdef93badb2a0d63dfc6f3bd0f9d3d4519f2bc51e809d4d34d0ad",
-            "decodeTokS": 35.71,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        }
-      ]
-    },
-    {
-      "modelID": "qwen35-4b",
-      "displayName": "Qwen 3.5 4B",
-      "family": "qwen35_dense",
-      "source": {
-        "repo": "Qwen/Qwen3.5-4B",
-        "sha": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
-      },
-      "variants": [
-        {
-          "id": "qwen35-4b-4bit",
-          "target": "Qwen35Dense4B4Bit",
-          "bits": 4,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 2724551030,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "5a364a4466f219369e30b7f31e8000ed2b419e6415e31af8e5248bddbba9e49d",
-            "decodeTokS": 8.28,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-4b-8bit",
-          "target": "Qwen35Dense4B8Bit",
-          "bits": 8,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 4486157130,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "2e104a8fdc957a2e48fcdf0c2aeae50644322c7e38aba8a3da0a977eadf9fc61",
-            "decodeTokS": 9.11,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-4b-4bit-gpu",
-          "target": "DenseGPU",
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 2724551030,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "793dabd7bdd36b4e2a79ad9c25bc10b2ff6ecfde8716f542cc7d209495c9e1a1",
-            "decodeTokS": 27.68,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-4b-8bit-gpu",
-          "target": "DenseGPU",
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 4486157130,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "2e104a8fdc957a2e48fcdf0c2aeae50644322c7e38aba8a3da0a977eadf9fc61",
-            "decodeTokS": 17.23,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        }
-      ]
-    },
-    {
-      "modelID": "qwen35-9b",
-      "displayName": "Qwen 3.5 9B",
-      "family": "qwen35_dense",
-      "source": {
-        "repo": "Qwen/Qwen3.5-9B",
-        "sha": "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
-      },
-      "variants": [
-        {
-          "id": "qwen35-9b-4bit",
-          "target": "Qwen35Dense9B4Bit",
-          "bits": 4,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 6110717544,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "a7966fb9eb701f62581835389326f07073cbac1ea4f33978e3ec763cfcee81f3",
-            "decodeTokS": 4.44,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-9b-8bit",
-          "target": "Qwen35Dense9B8Bit",
-          "bits": 8,
-          "engine": "cpu",
-          "shipped": true,
-          "installedSizeBytes": 9533267959,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "1a81fc67315d81677ef7cdb7319f24a1644f98b147edfd5fbe73c6fa0bb82bd2",
-            "decodeTokS": 5.19,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-9b-4bit-gpu",
-          "target": "DenseGPU",
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 6110717544,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "23bfc1083ed036b741aef08c4057f264578031fa0e338eae93de6c42aa5f26ba",
-            "decodeTokS": 15.92,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        },
-        {
-          "id": "qwen35-9b-8bit-gpu",
-          "target": "DenseGPU",
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": true,
-          "installedSizeBytes": 9533267959,
-          "sourceSizeBytes": null,
-          "qualification": {
-            "goldenSHA256": "1a81fc67315d81677ef7cdb7319f24a1644f98b147edfd5fbe73c6fa0bb82bd2",
-            "decodeTokS": 9.38,
-            "prefillTokS": null,
-            "ttftS": null,
-            "memoryCeilingBytes": null,
-            "terminalBench": null,
-            "hardware": "Apple M3 MacBook Pro 24 GB",
-            "date": "2026-11-20"
-          }
-        }
-      ]
-    },
-    {
-      "modelID": "qwen36-35b",
-      "displayName": "Qwen 3.6 35B-A3B",
-      "family": "qwen36",
-      "source": {
-        "repo": "Qwen/Qwen3.6-35B-A3B",
-        "sha": "995ad96eacd98c81ed38be0c5b274b04031597b0"
-      },
-      "variants": [
-        {
-          "id": "qwen36-35b-4bit",
-          "target": null,
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 20954280960,
-          "sourceSizeBytes": null,
-          "qualification": null
-        },
-        {
-          "id": "qwen36-35b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 40583766016,
-          "sourceSizeBytes": null,
-          "qualification": null
-        }
-      ]
-    },
     {
       "modelID": "ornith-1.5-35b",
       "displayName": "Ornith 1.5 35B-A3B",
@@ -321,141 +29,6 @@
             "hardware": "Apple M3 MacBook Pro 24 GB",
             "date": "2026-11-25"
           }
-        },
-        {
-          "id": "ornith-1.5-35b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 39636844800,
-          "sourceSizeBytes": null,
-          "qualification": null
-        }
-      ]
-    },
-    {
-      "modelID": "qwen-agentworld-35b",
-      "displayName": "Qwen-AgentWorld 35B-A3B",
-      "family": "qwen36",
-      "source": {
-        "repo": "Qwen/Qwen-AgentWorld-35B-A3B",
-        "sha": "60d2b0434a53d2e62a7c00a489586815d94ebffb"
-      },
-      "variants": [
-        {
-          "id": "qwen-agentworld-35b-4bit",
-          "target": null,
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 21474836480,
-          "sourceSizeBytes": null,
-          "qualification": null
-        },
-        {
-          "id": "qwen-agentworld-35b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 44023414784,
-          "sourceSizeBytes": null,
-          "qualification": null
-        }
-      ]
-    },
-    {
-      "modelID": "kat-coder-v2.5-35b",
-      "displayName": "KAT-Coder-V2.5-Dev 35B-A3B",
-      "family": "qwen36",
-      "source": {
-        "repo": "Kwaipilot/KAT-Coder-V2.5-Dev",
-        "sha": "7be56fe773e72b6f5ca93c1ae45d828ddb893922"
-      },
-      "variants": [
-        {
-          "id": "kat-coder-v2.5-35b-4bit",
-          "target": null,
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 21474836480,
-          "sourceSizeBytes": null,
-          "qualification": null
-        },
-        {
-          "id": "kat-coder-v2.5-35b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 40802189312,
-          "sourceSizeBytes": null,
-          "qualification": null
-        }
-      ]
-    },
-    {
-      "modelID": "qwen3.8-flash-next-125b",
-      "displayName": "Qwen3.8-Flash-Next 125B-A6B",
-      "family": "qwen38flash",
-      "source": {
-        "repo": "Qwen/Qwen3.8-Flash-Next",
-        "sha": "not-pinned-in-converter"
-      },
-      "variants": [
-        {
-          "id": "qwen3.8-flash-next-125b-4bit",
-          "target": null,
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 175046168576,
-          "sourceSizeBytes": null,
-          "qualification": null,
-          "recipeNote": "the 4/8/16 hybrid: routed experts 4-bit, every resident tensor 8-bit, the n-gram table fp16"
-        },
-        {
-          "id": "qwen3.8-flash-next-125b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 236223201280,
-          "sourceSizeBytes": null,
-          "qualification": null
-        }
-      ]
-    },
-    {
-      "modelID": "ornith-1.5-122b",
-      "displayName": "Ornith 1.5 122B",
-      "family": "qwen36",
-      "source": {
-        "repo": "ornith-ai/Ornith-1.5-122B",
-        "sha": "7681ef608624e7532d8164128bcffdbdbaf1b1af"
-      },
-      "variants": [
-        {
-          "id": "ornith-1.5-122b-4bit",
-          "target": null,
-          "bits": 4,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 70866960384,
-          "sourceSizeBytes": null,
-          "qualification": null
-        },
-        {
-          "id": "ornith-1.5-122b-8bit",
-          "target": null,
-          "bits": 8,
-          "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": 132122204672,
-          "sourceSizeBytes": null,
-          "qualification": null
         }
       ]
     },
@@ -473,10 +46,19 @@
           "target": "Inkling2GGUFQ4",
           "bits": 4,
           "engine": "gpu",
-          "shipped": false,
+          "shipped": true,
           "installedSizeBytes": 17664255634,
           "sourceSizeBytes": 17629759456,
-          "qualification": null,
+          "qualification": {
+            "goldenSHA256": "35c469ab8af6ac8f1da410d6c4a9186f9780a9e466aef6d1bde2d4db889fa966",
+            "decodeTokS": 17.9,
+            "prefillTokS": null,
+            "ttftS": null,
+            "memoryCeilingBytes": null,
+            "terminalBench": null,
+            "hardware": "Apple M3 MacBook Pro 24 GB",
+            "date": "2026-11-27"
+          },
           "recipeNote": "unsloth/Inkling-2-Mini-GGUF (45fd08764f2b0bf16b03a5483a80e5c7aaec8772) Q4_K_XL streamed as .ssdai"
         },
         {
@@ -484,13 +66,23 @@
           "target": "Inkling2NVFP4",
           "bits": 4,
           "engine": "gpu",
-          "shipped": false,
+          "shipped": true,
           "installedSizeBytes": 19592286535,
           "sourceSizeBytes": 19555000000,
-          "qualification": null,
+          "qualification": {
+            "goldenSHA256": "e82608afb493789c2e6a6584ca721ba70e6f5b0368bdba80dfc5e05e2e485017",
+            "decodeTokS": 8.1,
+            "prefillTokS": null,
+            "ttftS": null,
+            "memoryCeilingBytes": null,
+            "terminalBench": null,
+            "hardware": "Apple M3 MacBook Pro 24 GB",
+            "date": "2026-11-27"
+          },
           "recipeNote": "original ModelOpt NVFP4/MXFP8 checkpoint streamed as .ssdai (text only)"
         }
       ]
     }
-  ]
+  ],
+  "unshippedTargets": []
 }

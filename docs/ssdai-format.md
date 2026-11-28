@@ -6,8 +6,11 @@ first written. It did not exist. This is it.
 A `.ssdai` install is a directory. It is the only install shape this project
 ships: the runtime, the installer and `--verify-install` all
 assume it. The dense Qwen 3.5 2B/4B/9B installs used to be the exception — an
-affine safetensors snapshot with no manifest and no receipt — and they are
-`.ssdai` now too (`tools/repack_dense.sh`).
+affine safetensors snapshot with no manifest and no receipt — and they became
+`.ssdai` too, through the dense repack runbook `tools/repack_dense.sh` (removed
+with TT-142 on 2026-11-27, because no dense install is in the shipped matrix).
+The format statement stands: an affine snapshot is an install only once it is
+`.ssdai`.
 
 ```
 qwen3.5_2B_4Bit/
@@ -181,7 +184,22 @@ offset 0                                    offset indexSize
 
 `fileOffset`, `scaleOffset` and `biasOffset` in an entry are absolute file
 offsets, so they already include `indexSize`. The payload is written in plan
-order and packed back to back.
+order, and every tensor starts on a 16-byte boundary: the planner pads between
+tensors so the engine can `bindMemory` at `fileOffset` to the element type
+(4-byte alignment for `u32`/`fp32`, 2-byte for `bf16`/`fp16`). The padding is
+not part of any tensor's `sizeBytes`. The reader refuses a plain entry whose
+`fileOffset` is not aligned for its dtype, whose `sizeBytes` is not whole
+elements, or (except for `u32`, which also codes packed weights) whose
+`sizeBytes` is not `product(shape) * elementSize`.
+
+**Measured 2026-11-27 (AUD-0083), before the refusal was kept:** both installs
+on this machine decode cleanly under those rules — `inkling-2-mini_NVFP4` (740
+entries, 3,854,692,160 resident bytes; 114 `fp32`, 626 `bf16`) and
+`inkling-2-mini_GGUF-Q4` (646 entries, 1,819,914,240 bytes; 468 `fp32`, 146
+`GGUF_Q8_0`, 32 `bf16`). The `u32` exemption is not theoretical: the in-tree
+GGUF writer emits a 640×2560 4-bit weight as 819,200 packed bytes where
+`product(shape) * 4` is 6,553,600, so the literal product rule would refuse a
+live writer's output.
 
 ### The index header, 24 bytes
 
@@ -234,6 +252,10 @@ through the weight's own `scaleOffset`/`scaleSize`/`biasOffset`/`biasSize`
 fields, and they are BF16. This is the sharpest difference from a safetensors
 snapshot, which names `foo.scales` and `foo.biases` as separate tensors. Reading
 a `.ssdai` index by looking up `"foo.scales"` finds nothing.
+
+Because `dtype 0` is both a packed weight and a plain `u32` tensor, the index
+requires its size to be a whole number of 4-byte words but cannot require
+`sizeBytes == product(shape) * 4`: a 4-bit row of `n` values is `n/2` bytes.
 
 ### Block encodings: stored as the source wrote them
 
@@ -425,13 +447,12 @@ verification exact:
 
 - `tools/ssdai_diff_snapshot.py <install> <snapshot>` compares every resident
   tensor, weight plus scales plus biases, byte for byte;
-- `tests/TinyTitan/CPUEngine/DenseSSDAIEquivalenceTests.swift` loads both and
-  requires **identical logits**.
+- the former dense-CPU equivalence suite (deleted with the dense engines in
+  TT-142 slice (b)) loaded both and required **identical logits**.
 
 The second is the one that matters. The first proves the bytes are right, which
 a wrong per-tensor width would still pass — the bytes are right, they are just
-read at the wrong width. `tools/repack_dense.sh` runs both, in that order, then
-`--verify-install`.
+read at the wrong width. Run both, in that order, then `--verify-install`.
 
 ## Building one
 
@@ -444,5 +465,5 @@ editing it forges the attestation instead of re-establishing it.
 
 Because the receipt is path-bound, an install must be written to where it will
 live. Repacking into a temporary directory and moving it into place produces an
-install whose receipt is invalid — `tools/repack_dense.sh` repacks straight into
-`models/` for this reason.
+install whose receipt is invalid — a repack goes straight into `models/` for
+this reason.

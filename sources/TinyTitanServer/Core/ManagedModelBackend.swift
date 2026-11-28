@@ -1,6 +1,5 @@
 import Foundation
 import TinyTitanLib
-import TinyTitanLegacyEngine
 import TinyTitanCore
 import TinyTitanVariants
 
@@ -42,7 +41,7 @@ public actor ManagedModelBackend: ServerInferenceBackend, ResidencyManaging, Pro
 
     /// Builds the object that serves. The Metal context is shared across
     /// reloads; the closure captures whatever else the backend needs (a plan
-    /// for the runner graph, an install path for the K2 probe).
+    /// for the runner graph).
     private let loader: @Sendable (MetalContext) async throws -> any ServerInferenceBackend
     private let idleTimeout: Duration?
 
@@ -51,7 +50,7 @@ public actor ManagedModelBackend: ServerInferenceBackend, ResidencyManaging, Pro
     public nonisolated let maximumContext: Int
     /// The row a request that omits sampling gets. The runner plans fill it
     /// from their own catalog entry elsewhere; the wrapper answers the house
-    /// row unless the caller names one (the K2 probe passes its card row).
+    /// row unless the caller names one.
     public nonisolated let samplingDefaults: SamplingProfile
     package nonisolated let facts: ModelSessionFacts
 

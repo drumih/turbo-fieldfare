@@ -14,21 +14,20 @@ here was checked against the tree, and the counts are from that pass.
 | `docs/` | Engineering documentation: plans, profiles, the findings register, the runbooks | yes |
 | `tools/` | Build, install, verification and conversion drivers (`*.sh`, `*.py`) | yes |
 | `benchmark/` | Benchmark scripts, the golden outputs the baseline compares against, launch helpers | yes |
-| `plugins/` | Client-side bundles for tools that drive the server; `plugins/dsh-tinytitan/` is the DeepSeek Harness one, `plugins/opencode-tinytitan/` the OpenCode provider config | yes |
+| `plugins/` | Client-side configuration for tools that drive the server; `plugins/opencode-tinytitan/` is the OpenCode provider config. DeepSeek Harness support was retired on 2026-11-26 and its bundle removed | yes |
 | `examples/` | Consumer packages that use this one as a dependency: `examples/embedded/` is the fixture behind `tools/embedded-dependency-check.sh` (SwiftPM), and `examples/library-demo/` builds two terminal apps against the released `.a` and `.dylib` (no SwiftPM) | yes |
 | `assets/` | Brand assets (wordmark, slogans) | yes |
 | `.build/`, `models/` | SwiftPM's build directory and the installed models | **no** — ignored, and never a source of truth |
 
-`plugins/dsh-tinytitan/` is a Node package (the DeepSeek Harness bundle), the one
-non-Swift, non-Python deliverable here: it ships a `cordis.patch.yml`, a plugin
-entry, a compaction backend and its own `node --test` suite, and it is installed
-into a DSH profile as a `file:` dependency. It is plain ESM JavaScript because
-that is what the harness loads. `plugins/opencode-tinytitan/` is not a package:
-it is one `opencode.json` (the `tinytitan` provider, its models keyed by the ids
-`GET /v1/models` reports, and the thinking variants each family's template
-renders) that a user copies into `~/.config/opencode/`. It is kept out of the
-repository root because OpenCode auto-loads a root `opencode.json` for anyone
-working in this checkout.
+`plugins/opencode-tinytitan/` is one `opencode.json` (the `tinytitan` provider,
+its models keyed by the ids `GET /v1/models` reports, and the thinking variants
+each family's template renders) that a user copies into `~/.config/opencode/`.
+It is kept out of the repository root because OpenCode auto-loads a root
+`opencode.json` for anyone working in this checkout. The DeepSeek Harness bundle
+(`plugins/dsh-tinytitan/`, a Node package with a `cordis.patch.yml`, a plugin
+entry, a compaction backend and a `node --test` suite) and its `tools/dsh_route.sh`
+writer were retired on 2026-11-26 and removed; this repository no longer carries
+a Node package.
 
 The two ignored directories are the only large ones (`models/` is the whole
 point of the project and is hundreds of GB; `.build/` is disposable). Nothing
@@ -56,27 +55,25 @@ and it needs a decision recorded in the plan first.
 `sources/` holds one directory per SwiftPM target, and the name of the
 directory is the name of the target:
 
-- **`TinyTitan`** — the runtime: the model, the forward runner, the kernels, the
-  tokenizer. Subdirectories are *concerns*, not layers:
-  `Kernels/` (Swift dispatch over the shaders), `Metal/` (the `.metal`
-  sources), `Runtime/{Inference,Prefill,KVCache,Generation,Configuration,Family}`,
-  `Infrastructure/{ModelIO,Streaming,Metal}`, `CPUEngine/`, `Tokenization/`.
+- **`sources/Engines/`** — one target per engine. Three are shipped and served:
+  `Ornith35B4Bit`, `Inkling2GGUFQ4` and `Inkling2NVFP4`. The dense family
+  (`DenseGPU` and the six `Qwen35Dense*` variants), the old 6.x runtime and its
+  `LegacyEngineAdapter` are gone: no shipped install used any of them (TT-142,
+  2026-11-27 and slice (b), 2026-11-28), and `registry/registry.json` carries no
+  `unshippedTargets` row. Each engine is a standalone plugin target (TPP/1) and
+  imports only `TinyTitanCore`, `TinyTitanFormat`, `TinyTitanPluginAPI`, the C
+  kernels and system frameworks.
 - **`TinyTitanLib`** — the library product: the supported facade (`Engine`,
   `Session`, their options, events, summary and errors) plus the generation
   orchestration it drives. No NIO and no HTTP: this is the target another Swift
   program depends on, and everything in it that is not the facade is `package`,
   so the promise stays small. See `docs/plan-embedded-library.md`.
-- **`TinyTitanVariants`** — the 7.0 engine-factory surface the library product
-  and the CLI share: the selection table, the variant factories (Ornith 35B
-  4-bit, the dense GPU engine, the six dense CPU variants) and
-  `routingFactory(directoryURL:)`, which picks one from an install's manifest.
+- **`TinyTitanVariants`** — the engine-factory surface the library product and
+  the CLI share: the plugin registry, the shipped selection table (Ornith
+  35B 4-bit) and `routingFactory(directoryURL:)`, which resolves an install
+  through the plugin registry — an install no plugin claims is refused by name.
   It is a separate target so `TinyTitanLib` itself imports no engine module; the
   product `TinyTitanLib` carries both. See `docs/plan-embedded-library.md` §3.
-- **`TinyTitanCPUEngine`** — the dense CPU backend the server serves plus its
-  public `CPUEngine` facade: the same `Session`, `ChatMessage` and
-  `GenerationOptions` surface as the GPU `Engine`, over `CPUModelBackend` and
-  `CPUEngineRunner`. It is in the library product so the CLI and an embedder can
-  choose CPU without the server; `--engine cpu` is the CLI's selection.
 - **`TinyTitanServer`, `TinyTitanCLI`, `TinyTitanRepack`, `TinyTitanMemoryTool`** — the four
   executables, each split into a SwiftPM-invisible `Command/` subdirectory
   (the `@main`/top-level entry) and a `Core/` library part that the tests
@@ -90,10 +87,9 @@ directory is the name of the target:
   text helpers, concurrency, hardware capabilities and process memory. It carries
   **no model knowledge** — the `core-purity` gate (`tools/lint.sh core-purity`)
   refuses a model name or a `ModelFamily`/`ModelProfile`/`ModelCatalog` reference
-  in it. The tokenizer cluster and the Metal context stay in `TinyTitan` until
-  their internal `GF*` coupling is split (tracker row TT-073). Variant targets
-  will live under `sources/Engines/<Variant>/` and import only this library and
-  the system frameworks — the `variant-isolation` gate
+  in it. It also carries the tokenizer cluster and the Metal context. Variant
+  targets live under `sources/Engines/<Variant>/` and import only this library
+  and the system frameworks — the `variant-isolation` gate
   (`tools/lint.sh variant-isolation`) refuses a cross-variant or runtime import.
   Both gates fail closed on an empty scan.
 - **`TinyTitanBench`, `TinyTitanValidation`, `TinyTitanKernelsC`** — the benchmark
@@ -118,21 +114,15 @@ were violated by exactly one file each and both violations were fixed in the
 ## Tests mirror sources
 
 `tests/<Target>/...` mirrors the target's own directory shape, so a test is
-found the same way the code is: `sources/TinyTitan/Runtime/Prefill/X.swift` is
-tested by `tests/TinyTitan/Runtime/Prefill/...`. Where a target has a `Core/`
+found the same way the code is: `sources/Engines/Ornith35B4Bit/Runtime/KVCache/X.swift`
+is tested by `tests/Engines/Ornith35B4Bit/...`. Where a target has a `Core/`
 library half, the test path repeats it (`sources/TinyTitanServer/Core` ↔
 `tests/TinyTitanServer/Core`).
 
-One path was inconsistent and is now fixed: the `TinyTitan` runtime's test target
-sat at `tests/TinyTitan/Core` while the runtime itself has no `Core/` level. It is
-`tests/TinyTitan` now, with the target renamed `TinyTitanTestsCore` → `TinyTitanTests`.
-
-`tests/TinyTitan/Runtime/qwen38_tensor_names.txt` and
-`tests/TinyTitanRepack/Core/Support/qwen38_tensor_names.txt` are byte-identical
-200 KB fixtures. **That duplication is required, not an oversight:** SwiftPM
-resources belong to one target, the two files are resources of two different
-test targets, and neither target may read the other's `Bundle.module`.
-Removing one means one suite silently loses its fixture, so leave them.
+`tests/TinyTitanRepack/Core/Support/qwen38_tensor_names.txt` is the repack
+suite's resource. Resources belong to one test target and may not read another
+target's `Bundle.module`; a second suite that needs the same bytes carries its
+own copy rather than a cross-target read.
 
 ## File size
 
@@ -560,6 +550,17 @@ internals — observer installation, the record/restore path — to
 with `journalFailure`, whose `private(set)` setter would otherwise have had to
 become public; it widened to internal instead, since three of the moved
 routines call it.
+
+The audit cluster on the journal grew `ContinuityEngine.swift` past the limit
+again (451 → 511), so the `journalDamage` accessor moved to
+`ContinuityEngine+Internals.swift` (128 → 186) as pure code motion. It is a
+computed property read from the journal, so it needs no stored state and the
+move did not widen anything; the file is 489 lines.
+
+The 0050 audit added the best-effort session-event reporting to
+`ContinuityEngine.swift` and pushed it over the limit (489 → 510), so its
+`assembleContext` moved to `ContinuityEngine+Context.swift` (67) as pure code
+motion; the file is 455 lines and no signature changed.
 
 Two CPU-engine cuts followed: `CPUQwen35.swift` (527 → 492) sent the quantized
 row reader and the bfloat widening to `CPUQwen35+Quant.swift` (48), and

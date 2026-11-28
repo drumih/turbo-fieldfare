@@ -148,9 +148,6 @@ step "preconditions"
 # first, where the message can say what to actually run.
 [ -x "$ROOT/.build/release/TinyTitanCLI" ] \
   || die "no release build at .build/release/TinyTitanCLI; run: swift build -c release (the golden gate drives that binary)"
-# The K2 targets drive the probe instead of the CLI.
-[ -x "$ROOT/.build/release/TinyTitanBench" ] \
-  || die "no release build at .build/release/TinyTitanBench; run: swift build -c release (the k2-4/k2-8 golden targets drive that binary)"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || die "tag $TAG does not exist locally"
 [ "$(git rev-parse "$TAG^{commit}")" = "$(git rev-parse HEAD)" ] \
   || die "HEAD is not $TAG; check out the tagged commit before releasing"
@@ -260,15 +257,10 @@ SKIP_GOLDENS_REASON="${TINYTITAN_RELEASE_SKIP_GOLDENS_REASON:-}"
 #
 #   * the MTP draft head -- a sidecar to a target whose own baseline already
 #     exercises it, not a served model.
-#   * the K2-Horizon installs are golden targets of their own (k2-4/k2-8), but
-#     they are driven by `TinyTitanBench k2gpu` rather than the CLI: the family
-#     has no CLI path. tools/golden-baseline.sh owns that branch and the bench's
-#     `TINYTITAN_K2_GOLDEN` capture/compare.
 #
-# The dense Qwen 3.5 2B/4B/9B were listed here too, because they had no stored
-# baseline at all: a release verified them through neither path, and capturing
-# one was an open item. They now have targets of their own, so they moved into
-# check_golden and out of this list.
+# The dense Qwen 3.5 2B/4B/9B were listed here once, because they had no stored
+# baseline at all. They were deleted with TT-142 slice (b) (2026-11-28), so no
+# dense install is a golden target and this list holds only a sidecar.
 # The names may be laid out one per line for readability; NON_GOLDEN_SET folds
 # the whitespace to single spaces first, because the match below is a
 # space-delimited substring test and a name that ends a line has no trailing
@@ -317,57 +309,14 @@ check_golden() {  # <install dir> <golden target>
       GOLDEN_SKIPPED="$GOLDEN_SKIPPED $2"
       return 0 ;;
   esac
-  if [ "${2%-cpu}" != "$2" ]; then
-    "$SCRIPT_DIR/golden-baseline.sh" --engine cpu --check "${2%-cpu}" \
-      || die "golden baseline mismatch ($2)"
-  else
-    "$SCRIPT_DIR/golden-baseline.sh" --check "$2" || die "golden baseline mismatch ($2)"
-  fi
+  "$SCRIPT_DIR/golden-baseline.sh" --check "$2" || die "golden baseline mismatch ($2)"
   GOLDENS_CHECKED=$((GOLDENS_CHECKED + 1))
 }
 # The canonical target names, not the bare `4`/`8` aliases golden-baseline.sh
 # still accepts: these strings are what the absence report prints and what
 # --publish greps the release notes for, so a bare `8` would match almost any
 # notes and make the requirement meaningless.
-check_golden ornith-1.5_35B_A3B_8Bit ornith-8
 check_golden ornith-1.5_35B_A3B_4Bit ornith-4
-check_golden qwen3.6_35B_A3B_4Bit qwen36-4
-check_golden qwen3.6_35B_A3B_8Bit qwen36-8
-# The 4-bit type carries the 4/8/16 recipe (experts 4-bit, the rest 8-bit)
-# under the canonical `_4Bit` spelling; 8-bit is uniform.
-check_golden qwen3.8-flash-next_125B_A6B_4Bit qwen38-4
-check_golden qwen3.8-flash-next_125B_A6B_8Bit qwen38-8
-check_golden k2-horizon-4bit.ssdai k2-4
-check_golden k2-horizon-8bit.ssdai k2-8
-check_golden qwen-agentworld_35B_A3B_4Bit agentworld-4
-check_golden qwen-agentworld_35B_A3B_8Bit agentworld-8
-# KAT-Coder-V2.5-Dev. Declared before its install existed so the first release
-# that ships it cannot pass without its baseline.
-check_golden kat-coder-v2.5_35B_A3B_4Bit katcoder-4
-check_golden kat-coder-v2.5_35B_A3B_8Bit katcoder-8
-# The dense Qwen 3.5 models. They used to have no baseline at all, which made
-# them the one supported shape a release never verified; the targets exist now
-# and are inert on a machine that has not installed them, exactly like every
-# other target here.
-check_golden qwen3.5_2B_4Bit qwen35-2b-4
-check_golden qwen3.5_2B_8Bit qwen35-2b-8
-check_golden qwen3.5_4B_4Bit qwen35-4b-4
-check_golden qwen3.5_4B_8Bit qwen35-4b-8
-check_golden qwen3.5_9B_4Bit qwen35-9b-4
-check_golden qwen3.5_9B_8Bit qwen35-9b-8
-# The CPU twins share the install but have their own `-cpu` baselines; the
-# registry ships them as separate variants, so the release checks both.
-check_golden qwen3.5_2B_4Bit qwen35-2b-4-cpu
-check_golden qwen3.5_2B_8Bit qwen35-2b-8-cpu
-check_golden qwen3.5_4B_4Bit qwen35-4b-4-cpu
-check_golden qwen3.5_4B_8Bit qwen35-4b-8-cpu
-check_golden qwen3.5_9B_4Bit qwen35-9b-4-cpu
-check_golden qwen3.5_9B_8Bit qwen35-9b-8-cpu
-# Ornith 1.5 122B, the wider member of the Ornith family: hidden 3072 over 48
-# layers in the same qwen36 graph. Declared before this machine had the
-# installs, so the first release that ships them cannot skip the check.
-check_golden ornith-1.5_122B_4Bit ornith122-4
-check_golden ornith-1.5_122B_8Bit ornith122-8
 check_golden inkling-2-mini_GGUF-Q4 inkling2-gguf-q4
 check_golden inkling-2-mini_NVFP4 inkling2-nvfp4
 
@@ -466,9 +415,9 @@ yourself after verifying the checksum published with this archive:
 
   xattr -dr com.apple.quarantine /path/to/tinytitan-$VERSION-macos-arm64
 
-No model weights are included. TinyTitanRepack defaults to Ornith 1.5 8-bit (about
-36.9 GB); 4-bit remains available explicitly. The runtime defaults to standard
-answers with thinking off, as described in the README and Wiki.
+No model weights are included. TinyTitanRepack defaults to Ornith 1.5 35B-A3B
+4-bit (about 19.5 GB); the 8-bit width is not shipped. The runtime defaults to
+standard answers with thinking off, as described in the README and Wiki.
 TXT
 
 step "package"
@@ -515,7 +464,7 @@ LIB_ARCHIVE="$STAGE_ROOT/tinytitan-lib-$VERSION-macos-arm64.tar.gz"
 # Assert on the *archive*, not the staging directory: a dylib that failed to
 # stage is invisible until somebody links against the download.
 for member in libTinyTitanLib.a libTinyTitanLib.dylib TinyTitanLib.swiftmodule/ \
-  TinyTitanVariants.swiftmodule/ TinyTitanCPUEngine.swiftmodule/ \
+  TinyTitanVariants.swiftmodule/ \
   TinyTitanKernelsC.modulemap TinyTitan_TinyTitanCore.bundle/Contents/Resources/Metal/ \
   demo/main.swift demo/build-dynamic.sh; do
   tar tzf "$LIB_ARCHIVE" | grep -q "$member" \

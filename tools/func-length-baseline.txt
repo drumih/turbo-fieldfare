@@ -1,7 +1,3 @@
-sources/TinyTitan/Kernels/Attention/Attention.swift:encodeSplit: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
-sources/TinyTitan/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
-sources/TinyTitan/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
-sources/TinyTitan/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
 sources/TinyTitanBench/TinyTitanBench.swift:main: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
 sources/TinyTitanFormat/SSDAIPackedExpertsLayoutV1.swift:validate: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
 sources/TinyTitanFormat/SSDAIResidentIndexV1.swift:decodeRegion: AUD-024: the AUD-004 formatter sweep expanded this body past 120 lines; no logic was added
@@ -15,7 +11,3 @@ sources/Engines/Ornith35B4Bit/Kernels/Attention/Attention.swift:encodeSplit: AUD
 sources/Engines/Ornith35B4Bit/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
 sources/Engines/Ornith35B4Bit/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
 sources/Engines/Ornith35B4Bit/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
-sources/Engines/DenseGPU/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: AUD-024 copy: verbatim copy of the audited engine function into the shared dense-GPU variant (TT-097 Task 12, spec §1.2); no logic added
-sources/Engines/DenseGPU/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: AUD-024 copy: verbatim copy of the audited engine function into the shared dense-GPU variant (TT-097 Task 12, spec §1.2); no logic added
-sources/Engines/DenseGPU/Kernels/Attention/Attention.swift:encodeSplit: AUD-024 copy: verbatim copy of the audited engine function into the shared dense-GPU variant (TT-097 Task 12, spec §1.2); no logic added
-sources/Engines/DenseGPU/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: AUD-024 copy: verbatim copy of the audited engine function into the shared dense-GPU variant (TT-097 Task 12, spec §1.2); no logic added

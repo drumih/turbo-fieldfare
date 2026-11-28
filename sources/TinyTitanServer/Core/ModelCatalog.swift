@@ -1,89 +1,48 @@
 import Foundation
-import TinyTitan
-import TinyTitanCPUEngine
 import TinyTitanCore
-import TinyTitanLegacyEngine
 import TinyTitanLib
 import TinyTitanPluginAPI
 import TinyTitanVariants
 
-/// Every model a models directory holds that this server can actually serve,
-/// GPU installs and CPU snapshots alike.
+/// Every model a models directory holds that this server can actually serve.
 ///
-/// Identity is read, never parsed out of a directory name: a GPU install's id,
-/// family and width come from its manifest through the same reader the loader
-/// uses, and a CPU snapshot's from its own config.json. A directory the scan
-/// cannot read is skipped with a reason rather than failing startup, because
-/// one half-copied model must not take the other nine offline.
+/// Identity is read, never parsed out of a directory name: an install's id,
+/// family, width and name come from the plugin the registry resolves for it.
+/// A directory the scan cannot read is skipped with a reason rather than
+/// failing startup, because one half-copied model must not take the other nine
+/// offline.
 public struct ModelCatalog: Sendable {
 
-    /// The engine that serves an install. The concept now lives in
-    /// `TinyTitanLib` (2026-10-02, phase A1 of `docs/plan-embedded-library.md`)
-    /// because the generation path consults it, and only the two cases travel;
-    /// the catalog and everything else about it stay here. This spelling is
-    /// kept so the catalog's own callers read unchanged.
-    package typealias Backend = ModelBackend
-
+    /// What a model is: a family label and the thinking control its template
+    /// implements. Every route this host serves is a GPU plugin (TT-142
+    /// slice (b)), so the engine is not a per-install choice any more.
     public enum Kind: Sendable, Equatable {
-        case gpu(ModelFamily)
-        case cpu(VariantCPUModelFamily)
-        case plugin(family: String, reasoning: ReasoningControl)
+        case gpu(family: String, reasoning: ReasoningControl)
 
-        package var backend: Backend {
+        package var reasoning: ReasoningControl {
             switch self {
-            case .gpu, .plugin: .gpu
-            case .cpu: .cpu
-            }
-        }
-
-        /// The kind that serves the same install on `backend`, where the
-        /// runtime implements the family there too.
-        package func kind(forBackend backend: Backend) -> Kind? {
-            switch (self, backend) {
-            case (.gpu, .gpu), (.cpu, .cpu), (.plugin, .gpu):
-                return self
-            case (.gpu(.qwen35Dense), .cpu), (.cpu(.qwen35Dense), .gpu):
-                // The dense family is the one both engines implement, and its
-                // payload is identical for either.
-                return backend == .cpu ? .cpu(.qwen35Dense) : .gpu(.qwen35Dense)
-            default:
-                return nil
+            case .gpu(_, let reasoning): reasoning
             }
         }
 
         public var familyName: String {
             switch self {
-            case .gpu(let family): family.rawValue
-            case .cpu(let family): family.rawValue
-            case .plugin(let family, _): family
+            case .gpu(let family, _): family
             }
         }
 
         public var supportedReasoningLevels: [TinyTitanCore.ReasoningLevel] {
-            switch self {
-            case .gpu(let family): family.supportedReasoningLevels
-            case .cpu(let family): family.supportedReasoningLevels
-            case .plugin(_, let reasoning): reasoning.supportedLevels
-            }
+            reasoning.supportedLevels
         }
 
         public var levelWhenOn: TinyTitanCore.ReasoningLevel {
-            switch self {
-            case .gpu(let family): family.reasoningControl.levelWhenOn
-            case .cpu(let family): family.levelWhenOn
-            case .plugin(_, let reasoning): reasoning.levelWhenOn
-            }
+            reasoning.levelWhenOn
         }
 
         public func runtimeReasoning(
             for level: TinyTitanCore.ReasoningLevel
         ) throws -> (thinking: ModelThinkingMode, effort: ModelReasoningEffort?) {
-            switch self {
-            case .gpu(let family): try family.runtimeReasoning(for: level)
-            case .cpu(let family): try family.runtimeReasoning(for: level)
-            case .plugin(let family, let reasoning):
-                try reasoning.runtimeReasoning(for: level, family: family)
-            }
+            try reasoning.runtimeReasoning(for: level, family: familyName)
         }
     }
 
@@ -91,32 +50,22 @@ public struct ModelCatalog: Sendable {
         public let id: String
         public let name: String
         public let kind: Kind
-        /// Weight width in bits: the routed experts for a GPU install, the
-        /// base affine width for a CPU snapshot.
+        /// Weight width in bits: the install's routed experts.
         public let quant: Int
         public let path: URL
         /// The sampling the model will really use for anything a request
-        /// omits: the tuning profile's for a GPU install, the family's for a
-        /// CPU snapshot.
+        /// omits: the tuning profile's for the install.
         public let sampling: SamplingProfile
         /// The context the checkpoint claims, where the engine honours less
-        /// than the server's --max-context. Nil for GPU installs, which serve
-        /// whatever the server was configured for.
+        /// than the server's --max-context. Nil leaves the window to the
+        /// server.
         public let contextLimit: Int?
         public let sizeBytes: Int64
-        /// Every engine that can serve this install, most-preferred first.
-        ///
-        /// One for almost everything -- a MoE family is GPU-only and a snapshot
-        /// is CPU-only -- but the dense Qwen 3.5 models run on both, and that is
-        /// what makes `cpu` or `gpu` a request-level choice rather than a
-        /// property of the model. `kind` is the default; the others are named by
-        /// an `@cpu` / `@gpu` suffix on the id.
-        package let engines: [Backend]
 
         package init(
             id: String, name: String, kind: Kind, quant: Int, path: URL,
             sampling: SamplingProfile, contextLimit: Int? = nil,
-            sizeBytes: Int64 = 0, engines: [Backend]? = nil
+            sizeBytes: Int64 = 0
         ) {
             self.id = id
             self.name = name
@@ -126,27 +75,6 @@ public struct ModelCatalog: Sendable {
             self.sampling = sampling
             self.contextLimit = contextLimit
             self.sizeBytes = sizeBytes
-            // Defaulting to the entry's own engine keeps every existing caller
-            // (and every earlier catalog) meaning what it meant.
-            self.engines = engines ?? [kind.backend]
-        }
-
-        package var backend: Backend { kind.backend }
-
-        /// The same install served by `backend`, or nil when that engine cannot
-        /// serve it. Only the dense Qwen 3.5 family has two engines today: its
-        /// `.ssdai` payload is the same file for either, and the runtime picks
-        /// the engine.
-        package func served(by backend: Backend, id aliasID: String) -> Entry? {
-            guard engines.contains(backend),
-                let kind = kind.kind(forBackend: backend)
-            else { return nil }
-            return Entry(
-                id: aliasID,
-                name: "\(name) (\(backend.rawValue.uppercased()))",
-                kind: kind, quant: quant, path: path, sampling: sampling,
-                contextLimit: contextLimit, sizeBytes: sizeBytes,
-                engines: engines)
         }
     }
 
@@ -194,9 +122,7 @@ public struct ModelCatalog: Sendable {
             }
             catalog.add(probing: target)
         }
-        catalog.entries.sort { lhs, rhs in
-            lhs.backend == rhs.backend ? lhs.id < rhs.id : lhs.backend == .gpu
-        }
+        catalog.entries.sort { $0.id < $1.id }
         return catalog
     }
 
@@ -229,202 +155,12 @@ public struct ModelCatalog: Sendable {
 
     static func probe(_ directory: URL) -> Result<Entry, ProbeFailure> {
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: directory.appendingPathComponent("manifest.json").path) {
-            return probeInstall(directory)
-        }
-        if fileManager.fileExists(atPath: directory.appendingPathComponent("config.json").path) {
-            return probeSnapshot(directory)
-        }
-        return .failure(
-            ProbeFailure(
-                reason: "neither manifest.json (a GPU install) nor config.json (a CPU snapshot)"))
-    }
-
-    private static func probeInstall(_ directory: URL) -> Result<Entry, ProbeFailure> {
-        // Standalone TPP/1 plugins whose declared family is outside the 6.x
-        // `ModelFamily` enum (such as Inkling 2 Q4 and NVFP4, TT-126) supply
-        // their own identity, sampling, reasoning control, and tokenizer hook.
-        if let declaredFamily = try? SSDAIManifestReader.declaredFamily(directoryURL: directory),
-            ModelFamily(rawValue: declaredFamily) == nil,
-            let resolved = try? EngineFactories.pluginRegistry.resolve(directory),
-            resolved.strength > .fallback
-        {
-            return probePluginInstall(directory, resolved: resolved)
-        }
-        let identity: ManifestIdentity
-        do {
-            identity = try ManifestReader.peekIdentity(directoryURL: directory)
-        } catch {
-            return .failure(ProbeFailure(reason: "unreadable manifest.json: \(error)"))
-        }
-        switch identity.family {
-        case .qwen36MTP, .qwen38flashMTP, .qwen4flashMTP:
-            // A draft head has no tokenizer and no layers of its own to run;
-            // listing it would offer a model that fails on first use.
-            return .failure(
-                ProbeFailure(
-                    reason:
-                        "an MTP draft head (\(identity.family.rawValue)), served only beside its target"
-                ))
-        case .qwen36, .qwen38flash, .qwen4flash, .qwen35Dense, .k2Horizon:
-            // K2-Horizon is served by `K2ProbeBackend`, not by the runner, and
-            // that is a property of the loader rather than of the catalogue:
-            // the entry is honest, and `ModelRouter` picks the backend by
-            // family.
-            break
-        case .laguna:
-            return .failure(
-                ProbeFailure(
-                    reason:
-                        "Laguna-S-2.1 (\(identity.family.rawValue)) is not served yet: "
-                        + "its decode probe exists, the server graph does not "
-                        + "(docs/plan-laguna-s-2.1.md)"
-                ))
-        }
-        guard GFTokenizer.tokenizerFolder(forModelDirectory: directory) != nil else {
-            return .failure(
-                ProbeFailure(reason: "no tokenizer/tokenizer.json; the install is incomplete"))
-        }
-        let id = ServerModelIdentity.apiModelID(
-            manifestModelID: identity.modelID,
-            family: identity.family,
-            weightBits: identity.weightBits)
-        let base = ServerModelIdentity.base(
-            manifestModelID: identity.modelID,
-            family: identity.family)
-        return .success(
-            Entry(
-                id: id,
-                name: displayNames[base] ?? base,
-                // A dense install is served by the GPU engine by default now that
-                // the family is implemented there, and by the CPU engine when the
-                // request (or the launch) names it -- `engines` is what says both
-                // are available, and `ModelRouter` derives the `@cpu` alias from it.
-                kind: .gpu(identity.family),
-                quant: identity.weightBits,
-                path: directory,
-                // Two-row shape, matching the loaded model's metadata: a
-                // thinking switch on a not-yet-loaded model still resolves.
-                sampling: identity.family.engineSamplingProfile(identity: identity),
-                // The probe's KV caches are what cap it, not the checkpoint.
-                contextLimit:
-                    identity.family == .k2Horizon
-                    ? K2ProbeBackend.contextCeiling : nil,
-                sizeBytes: sizeOnDisk(directory),
-                engines: identity.family == .qwen35Dense ? [.gpu, .cpu] : nil))
-    }
-
-    /// A scanned directory's `config.json`, read under the manifest's bound.
-    /// A probe walks every directory the scan finds, so the file in front of it
-    /// is not a document this server was told to load, and it can be far larger
-    /// than the bound before the bound is applied: a bound that checks the bytes
-    /// *after* the read has already paid for them. K17: the size is `fstat`'d on
-    /// the descriptor being read, so the cap fires before the allocation and
-    /// still belongs to the file actually read.
-    static func readSnapshotConfig(
-        _ directory: URL,
-        maxBytes: UInt64 = ManifestReader.defaultMaxBytes
-    ) throws -> Data {
-        do {
-            return try BoundedMetadataRead.read(
-                fileAt: directory.appendingPathComponent("config.json"),
-                maxBytes: maxBytes)
-        } catch ModelError.metadataOverBound(let document, let bytes, let cap) {
-            // The catalog's own error type, because the probe below catches it
-            // and turns it into the skip reason a scan reports.
-            throw CPUModelBackend.CPUBackendError.unsupported(
-                "\(document) is \(bytes) bytes, over the \(cap)-byte metadata bound")
-        }
-    }
-
-    private static func probeSnapshot(_ directory: URL) -> Result<Entry, ProbeFailure> {
-        let config: [String: Any]
-        do {
-            let data = try readSnapshotConfig(directory)
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return .failure(ProbeFailure(reason: "config.json is not a JSON object"))
-            }
-            config = object
-        } catch let error as CPUModelBackend.CPUBackendError {
-            return .failure(ProbeFailure(reason: "\(error)"))
-        } catch {
-            return .failure(ProbeFailure(reason: "unreadable config.json: \(error)"))
-        }
-        let modelType = config["model_type"] as? String
-        guard let family = VariantCPUModelFamily.resolve(modelType: modelType) else {
-            return .failure(
-                ProbeFailure(reason: VariantCPUModelFamily.refusal(modelType: modelType)))
-        }
-        guard let quantization = config["quantization"] as? [String: Any],
-            let bits = quantization["bits"] as? Int
+        guard fileManager.fileExists(atPath: directory.appendingPathComponent("manifest.json").path)
         else {
             return .failure(
-                ProbeFailure(
-                    reason:
-                        "config.json has no quantization block; the CPU engine serves affine snapshots"
-                ))
+                ProbeFailure(reason: "no manifest.json (not a TinyTitan install)"))
         }
-        // Snapshots are written in place by a converter, so a config can
-        // exist before the rest of the directory does.
-        for required in ["model.safetensors.index.json"]
-        where !FileManager.default.fileExists(
-            atPath: directory.appendingPathComponent(required).path)
-        {
-            return .failure(ProbeFailure(reason: "incomplete snapshot: no \(required)"))
-        }
-        // A snapshot may keep its tokenizer at the root or under `tokenizer/`;
-        // `resolvedTokenizerFolder` is the one reader that knows both.
-        guard GFTokenizer.resolvedTokenizerFolder(forModelDirectory: directory) != nil else {
-            return .failure(ProbeFailure(reason: "incomplete snapshot: no tokenizer.json"))
-        }
-        let declared = (config["model_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        let id = declared ?? directory.lastPathComponent
-        let name = (config["display_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
-        return .success(
-            Entry(
-                id: id,
-                name: name,
-                kind: .cpu(family),
-                quant: bits,
-                path: directory,
-                sampling: SamplingProfile(
-                    temperature: family.samplingDefaults.temperature,
-                    topK: family.samplingDefaults.topK,
-                    topP: family.samplingDefaults.topP,
-                    minP: family.samplingDefaults.minP,
-                    presencePenalty: family.samplingDefaults.presencePenalty),
-                contextLimit: config["max_position_embeddings"] as? Int,
-                sizeBytes: sizeOnDisk(directory)))
-    }
-
-    /// A single-model CPU server's family, for fitting `--reasoning` to it
-    /// before the model itself is opened.
-    ///
-    /// Both shapes ship: a safetensors snapshot declares its architecture in
-    /// `config.json`, and a `.ssdai` install declares it in `manifest.json`.
-    /// Reading only the first is how `--cpu` against an installed dense model
-    /// died with a raw `NSCocoaErrorDomain` "config.json couldn't be opened"
-    /// instead of naming the family -- and a `.ssdai` install is exactly the
-    /// shape the three dense Qwen 3.5 models are installed as.
-    static func snapshotFamily(_ directory: URL) throws -> VariantCPUModelFamily {
-        if FileManager.default.fileExists(
-            atPath: directory.appendingPathComponent("manifest.json").path)
-        {
-            let family = try ManifestReader.peekFamily(directoryURL: directory)
-            guard family == .qwen35Dense else {
-                throw CPUModelBackend.CPUBackendError.unsupported(
-                    VariantCPUModelFamily.refusal(modelType: family.rawValue))
-            }
-            return .qwen35Dense
-        }
-        let data = try readSnapshotConfig(directory)
-        let config = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let modelType = config?["model_type"] as? String
-        guard let family = VariantCPUModelFamily.resolve(modelType: modelType) else {
-            throw CPUModelBackend.CPUBackendError.unsupported(
-                VariantCPUModelFamily.refusal(modelType: modelType))
-        }
-        return family
+        return probeInstall(directory)
     }
 
     // MARK: - Reporting
@@ -463,8 +199,8 @@ public struct ModelCatalog: Sendable {
             ("name", try quoted(entry.name)),
             ("family", try quoted(entry.kind.familyName)),
             ("quant", String(entry.quant)),
-            ("backend", try quoted(entry.backend.rawValue)),
-            ("engines", try quoted(entry.engines.map(\.rawValue).joined(separator: ","))),
+            ("backend", try quoted("gpu")),
+            ("engines", try quoted("gpu")),
             ("path", try quoted(entry.path.path)),
             ("thinking", "[" + thinking.joined(separator: ",") + "]"),
             ("sampling", sampling),

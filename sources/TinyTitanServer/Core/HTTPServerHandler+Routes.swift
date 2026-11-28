@@ -19,39 +19,59 @@ extension ServerHTTPHandler {
         body: ByteBuffer,
         context: ChannelHandlerContext
     ) {
-        // S27: HTTP/1.1 requires a Host header; reject requests without one.
-        if head.version == .http1_1, head.headers.first(name: "host") == nil {
-            writeError(
-                context, status: .badRequest,
-                OpenAIErrorEnvelope(
-                    message: "missing Host header",
-                    code: "missing_host"))
-            return
-        }
         let path =
             head.uri.split(
                 separator: "?", maxSplits: 1,
                 omittingEmptySubsequences: false
             ).first.map(String.init) ?? head.uri
         // A client that sends anthropic-version is speaking the Messages API;
-        // the shared paths (/v1/models, 404s) answer in its shape.
+        // the shared paths (/v1/models, 404s) answer in its shape. Two such
+        // headers claim two surfaces, and choosing one by wire order would make
+        // the surface depend on header order; refuse it before routing.
+        let anthropicVersions = head.headers["anthropic-version"]
         let anthropic =
-            head.headers.first(name: "anthropic-version") != nil
+            !anthropicVersions.isEmpty
             || path.hasPrefix("/v1/messages")
+        if anthropicVersions.count > 1 {
+            writeAdmissionRefusal(
+                context, status: .badRequest, code: "duplicate_anthropic_version",
+                message: "more than one anthropic-version header is ambiguous",
+                surface: .anthropic, method: head.method)
+            return
+        }
+        // S27 and 0019: the listener is loopback-only and unauthenticated, so
+        // the Host/Origin/Referer boundary is what keeps a browser page (DNS
+        // rebinding included) outside the machine's trust. See
+        // LoopbackTrustPolicy for the full model.
+        if let refusal = LoopbackTrustPolicy.refusal(for: head) {
+            writeAdmissionRefusal(
+                context, status: refusal.status, code: refusal.code,
+                message: refusal.message,
+                surface: anthropic ? .anthropic : .chat, method: head.method)
+            return
+        }
+        let workspace = WorkspaceHeader.resolve(in: head)
+        if workspace == .duplicate {
+            writeAdmissionRefusal(
+                context, status: .badRequest, code: "duplicate_workspace",
+                message: "more than one X-TinyTitan-Workspace header is ambiguous",
+                surface: anthropic ? .anthropic : .chat, method: head.method)
+            return
+        }
         let segments = path.split(separator: "/").map(String.init)
-        let jsonBody =
-            head.headers.first(name: "content-type")?
-            .lowercased().hasPrefix("application/json") == true
+        // A media type is parsed exactly, not by prefix: `application/jsonx`
+        // and `application/vnd.api+json` are not `application/json`. A duplicate
+        // or malformed `Content-Type` is refused the same way -- choosing one of
+        // two values would make admission depend on header order.
+        let contentType = head.headers.requestContentType()
+        let jsonBody = contentType.isJSON
         // AUD-147's gate for a route that reads *no* body. `jsonBody` cannot be
         // copied here: `curl -X POST` sends no content-type, and that is how this
         // route is documented and tested -- the absent-header path is the CLI's
         // contract, which is the AUD-132 lesson. What still has to be refused is a
         // browser form POST, and a form always *does* name a content-type, so
         // "absent" is the CLI and "present but not JSON" is the form.
-        let notAForm =
-            head.headers.first(name: "content-type").map {
-                $0.lowercased().hasPrefix("application/json")
-            } ?? true
+        let notAForm = contentType.isAbsent || contentType.isJSON
         // S28: only the two read routes answer HEAD; see `refuseUnsupportedHEAD`.
         if refuseUnsupportedHEAD(head, path: path, context: context) { return }
         switch (head.method, path) {
@@ -102,7 +122,7 @@ extension ServerHTTPHandler {
                 // every time, which is a fix that compiles, ships and does
                 // nothing -- caught only because the isolation scenario
                 // refuses to run until it sees the header take effect.
-                workspace: WorkspaceHeader.value(in: head))
+                workspace: workspace.value)
         case (.POST, "/v1/responses"):
             guard jsonBody else {
                 writeUnsupportedMediaType(context, surface: .responses)
@@ -111,7 +131,7 @@ extension ServerHTTPHandler {
             handleResponses(
                 body: body,
                 context: context,
-                workspace: WorkspaceHeader.value(in: head))
+                workspace: workspace.value)
         case (.POST, "/v1/responses/compact"):
             // The spec's compaction endpoint: a conversation in, a compacted
             // window out. No model state and no stored response, so it is a
@@ -128,7 +148,7 @@ extension ServerHTTPHandler {
             }
             handleMessages(
                 body: body, context: context,
-                workspace: WorkspaceHeader.value(in: head))
+                workspace: workspace.value)
         case (.POST, "/v1/messages/count_tokens"):
             guard jsonBody else {
                 writeUnsupportedMediaType(context, surface: .anthropic)
@@ -195,6 +215,26 @@ extension ServerHTTPHandler {
         guard head.method == .HEAD, path != "/health", path != "/v1/models" else { return false }
         writeHeadOnly(context, status: .methodNotAllowed)
         return true
+    }
+
+    /// An error found before routing. A HEAD response carries no body even when
+    /// the request is refused here; every other method gets the surface's JSON
+    /// error envelope.
+    func writeAdmissionRefusal(
+        _ context: ChannelHandlerContext,
+        status: HTTPResponseStatus,
+        code: String,
+        message: String,
+        surface: APISurface,
+        method: HTTPMethod
+    ) {
+        guard method != .HEAD else {
+            writeHeadOnly(context, status: status)
+            return
+        }
+        writeRequestError(
+            context, .invalid(message: message, param: nil, code: code),
+            status: status, surface: surface)
     }
 
     func writeUnsupportedMediaType(_ context: ChannelHandlerContext, surface: APISurface) {

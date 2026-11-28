@@ -21,7 +21,7 @@ swift test --no-parallel
 ```
 
 CI runs the same three, so a green run here is a green run there. `tools/lint.sh`
-enforces twenty checks the compiler cannot — project-specific probes and the
+enforces nineteen checks the compiler cannot — project-specific probes and the
 pinned third-party linters (shellcheck, swiftlint, swift-format, the plugin
 packages' eslint + prettier, and ruff). That number is not free to rot:
 `tools/lint.sh docs` compares every documented count, gate name and tag citation
@@ -34,10 +34,9 @@ change:
   without a reason fails exactly like no marker.
 - **func-length** — a ratchet, not a limit: no function over 120 lines without an
   inline `lint:allow-long <reason>` above it. The ratchet file
-  `tools/func-length-baseline.txt` carries the audited exemptions (21 rows: 13
-  from the formatter sweep that expanded their bodies, and 8 verbatim copies of
-  those audited functions into the shipped GPU variant and the shared dense-GPU
-  variant under the 7.0
+  `tools/func-length-baseline.txt` carries the audited exemptions (13 rows: 9
+  from the formatter sweep that expanded their bodies, and 4 verbatim copies of
+  those audited functions into the shipped GPU variant under the 7.0
   duplication rule; the as-is GGUF decoder's
   AUD-025 row was dropped when its pipeline split into per-layer helpers, and
   `advanceMTP`'s AUD-024 row when its embedding lookup moved to a helper). If you ever add a row,

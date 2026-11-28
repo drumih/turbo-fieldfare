@@ -17,6 +17,11 @@ public struct EngineFactory: Sendable {
     public let makeContext: @Sendable (MTLDevice?) throws -> MetalContext
     public let prepareLoad: @Sendable (SessionBuildOptions) throws -> EngineLoadPlan
     public let metadata: @Sendable (URL) throws -> EngineModelMetadata
+    /// The host-facing identity of the install (catalog id, display name,
+    /// family, width, sampling and thinking levels). nil for a factory that
+    /// does not describe its installs; the adapter and every shipped plugin
+    /// supply it. Read from the manifest alone: no weights, no Metal.
+    public let identity: (@Sendable (URL) throws -> ModelIdentity)?
     public let validateReasoning:
         @Sendable (EngineModelMetadata, ModelThinkingMode, ModelReasoningEffort?) throws -> Void
     public let resolveArchitecture: @Sendable (URL) throws -> ArchConfig
@@ -45,6 +50,13 @@ public struct EngineFactory: Sendable {
     /// under `tokenizer/` (the Inkling 2 Q4 install derives them from its
     /// verified GGUF header). `nil` uses `GFTokenizer.tokenizerFolder`.
     public let tokenizerFolder: (@Sendable (URL) throws -> URL)?
+    /// A cheap precondition for `tokenizerFolder`, for a host that only needs to
+    /// know whether the install *can* produce a tokenizer (the catalog probe).
+    /// It must check a local file or manifest fact, never parse or write the
+    /// derived tokenizer: the Inkling 2 Q4 plugin checks that the GGUF header
+    /// file it exports from is present. `nil` means the hook itself is the only
+    /// check, or there is no hook.
+    public let tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)?
 
     public init(
         prepare: @escaping @Sendable (SessionBuildOptions) -> Void = { _ in },
@@ -58,6 +70,7 @@ public struct EngineFactory: Sendable {
         metadata: @escaping @Sendable (URL) throws -> EngineModelMetadata = { _ in
             throw EngineFactoryError.unsupported("the selected factory has no metadata reader")
         },
+        identity: (@Sendable (URL) throws -> ModelIdentity)? = nil,
         validateReasoning:
             @escaping @Sendable (
                 EngineModelMetadata, ModelThinkingMode, ModelReasoningEffort?
@@ -94,12 +107,14 @@ public struct EngineFactory: Sendable {
             @escaping @Sendable (any EngineModel, SessionBuildOptions, EngineLoadPlan) -> Int = {
                 _, _, _ in 0
             },
-        tokenizerFolder: (@Sendable (URL) throws -> URL)? = nil
+        tokenizerFolder: (@Sendable (URL) throws -> URL)? = nil,
+        tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)? = nil
     ) {
         self.prepare = prepare
         self.makeContext = makeContext
         self.prepareLoad = prepareLoad
         self.metadata = metadata
+        self.identity = identity
         self.validateReasoning = validateReasoning
         self.resolveArchitecture = resolveArchitecture
         self.preview = preview
@@ -114,5 +129,6 @@ public struct EngineFactory: Sendable {
         self.makeWarmup = makeWarmup
         self.perSlotBytes = perSlotBytes
         self.tokenizerFolder = tokenizerFolder
+        self.tokenizerSourceIsPresent = tokenizerSourceIsPresent
     }
 }

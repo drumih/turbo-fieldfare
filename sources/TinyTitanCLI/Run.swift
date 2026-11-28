@@ -9,8 +9,6 @@
 import Foundation
 import Metal
 import TinyTitanLib
-import TinyTitanCPUEngine
-import TinyTitanLegacyEngine
 import TinyTitanCore
 import TinyTitanVariants
 
@@ -77,11 +75,6 @@ public func run(
             stderr.write(Data((line + "\n").utf8))
         }
         let modelURL = URL(fileURLWithPath: args.model)
-        if let nemotron = await NemotronRun.runIfNemotron(
-            args: args, stdout: stdout, stderr: stderr)
-        {
-            return nemotron
-        }
         let thinkingMode: ThinkingMode = args.thinkingMode == .on ? .on : .off
         let reasoningEffort = args.reasoningEffort.flatMap {
             ReasoningEffort(rawValue: $0.rawValue)
@@ -90,7 +83,7 @@ public func run(
         // exists: which head the load may use depends on whether this plan is
         // pure greedy. Anything the caller named on the command line wins;
         // this only fills what they left alone.
-        let declared = SamplingDefaults.forInstall(
+        let declared = try SamplingDefaults.forInstall(
             at: modelURL, thinkingMode: thinkingMode,
             factory: EngineFactories.routingFactory(directoryURL: modelURL))
         let options = GenerationOptions(
@@ -112,25 +105,6 @@ public func run(
             && options.presencePenalty == 0
             && options.repetitionPenalty == 1
         let prompt = try buildPrompt(args: args)
-        // K2-Horizon has no runner graph; the CLI drives the probe runtime
-        // instead. Branch before the runner-specific chunk resolution.
-        if (try? SSDAIManifestReader.declaredFamily(directoryURL: modelURL)) == "k2_horizon" {
-            return await runK2Probe(
-                args: args, modelURL: modelURL, prompt: prompt,
-                options: options, thinkingMode: thinkingMode,
-                reasoningEffort: reasoningEffort,
-                stdout: stdout, stderr: stderr)
-        }
-        // A directory of .gguf shards is not an install and has no manifest;
-        // it runs in place on the as-is decoder. Branched before the
-        // tokenizer-only prefill-chunk resolution, which expects an install.
-        if isGGUFModelDirectory(modelURL) {
-            return await runGGUFAsIs(
-                args: args, modelURL: modelURL, prompt: prompt,
-                options: options, thinkingMode: thinkingMode,
-                reasoningEffort: reasoningEffort,
-                stdout: stdout, stderr: stderr)
-        }
         let prefillChunkTokens = try await resolvePrefillChunk(
             args: args, prompt: prompt, modelURL: modelURL,
             thinkingMode: thinkingMode, reasoningEffort: reasoningEffort)
@@ -158,24 +132,13 @@ public func run(
             forceLogitsHead: !isPureGreedy,
             logSink: logSink)
         configuration.contextWindowExplicit = args.maxContextWasSet
-        let cpuThinkingMode: ModelThinkingMode = thinkingMode == .on ? .on : .off
-        let engine: any EngineFacade
-        if args.engine == .cpu {
-            let factory = try EngineFactories.routingCPUFactory(directoryURL: modelURL)
-            engine = try await CPUEngine(
-                snapshotDirectory: modelURL,
-                factory: factory,
-                maximumContext: configuration.contextWindow,
-                thinkingMode: cpuThinkingMode)
-        } else {
-            guard let device = MTLCreateSystemDefaultDevice() else {
-                return errored(stderr, "no Metal device", 1)
-            }
-            engine = try await Engine(
-                directory: modelURL, device: device,
-                factory: EngineFactories.routingFactory(directoryURL: modelURL),
-                configuration: configuration)
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            return errored(stderr, "no Metal device", 1)
         }
+        let engine = try await Engine(
+            directory: modelURL, device: device,
+            factory: try EngineFactories.routingFactory(directoryURL: modelURL),
+            configuration: configuration)
         // The one request would arrive before any layer is warm and stop the
         // warm-up at once, so the CLI lets it finish (it logs its own line;
         // TINYTITAN_WARM_EXPERTS=0 skips it).

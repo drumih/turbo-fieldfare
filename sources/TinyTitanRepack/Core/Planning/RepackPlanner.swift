@@ -4,6 +4,20 @@ import Foundation
 /// of host page size — the format is the contract, not the kernel.
 
 extension RepackPlanner {
+    /// Every resident tensor starts on a 16-byte boundary. The engine maps the
+    /// payload and binds a tensor's bytes at `fileOffset` to `Float`/`UInt16`,
+    /// so a 2-byte BF16 vector packed flush ahead of an F32 tensor would leave
+    /// every later tensor misaligned (AUD-0083). Only offsets change; a
+    /// tensor's bytes, and therefore the logits, do not.
+    static let residentTensorAlignment: UInt64 = 16
+
+    /// `value` rounded up to `residentTensorAlignment`.
+    static func alignedResidentOffset(_ value: UInt64) -> UInt64 {
+        let alignment = residentTensorAlignment
+        let remainder = value % alignment
+        return remainder == 0 ? value : value + (alignment - remainder)
+    }
+
     /// The largest single non-tensor file the repacker will carry, and therefore
     /// the smallest per-file cap a receipt verifier may use.
     ///
@@ -25,11 +39,8 @@ extension RepackPlanner {
             // The draft needs no sidecar files of its own: it has no n-gram
             // block, and its embedding and head are the target's.
             return []
-        case .qwen35Dense, .k2Horizon, .laguna, .inkling2:
-            // A dense Qwen 3.5 has no hashed n-gram block and no PLE
-            // constants; its tokenizer travels with the payload like every
-            // other family's. K2-Horizon likewise carries only its tokenizer
-            // and template.
+        case .laguna, .inkling2:
+            // Laguna and Inkling carry only their tokenizer and template.
             return []
         case .qwen38flash, .qwen4flash:
             return [
@@ -123,24 +134,6 @@ enum RepackPlanner {
         if family == .laguna {
             // Laguna's snapshot keeps the checkpoint's names, with the 256
             // experts already fused into `mlp.switch_mlp.*` by the converter.
-            if isMultimodalTensorName(name) { return .excludedMultimodal }
-            if let role = routedExpertRole(in: name),
-                let layer = layerIndex(in: name),
-                layer >= 0, layer < numLayers
-            {
-                return .routedExpert(role: role, layer: layer)
-            }
-            if name.hasPrefix("model.") || name.hasPrefix("lm_head.") {
-                return .lmResident
-            }
-            return .unknown
-        }
-        if family == .k2Horizon {
-            // K2's snapshot keeps the checkpoint's names: the MoE experts are
-            // fused into the repacker's `switch_mlp` spelling by the
-            // converter, and everything else -- attention, the attention gate,
-            // the value router, the 64 MoVA experts, the norms, the embedding
-            // and the head -- is resident.
             if isMultimodalTensorName(name) { return .excludedMultimodal }
             if let role = routedExpertRole(in: name),
                 let layer = layerIndex(in: name),

@@ -1,26 +1,31 @@
 #!/usr/bin/env python3.13
-"""Convert a Qwen3.5-MoE 35B-A3B release (Qwen-AgentWorld, Qwen3.6) from its
-bf16 checkpoint into the affine 4-bit or 8-bit snapshot TinyTitanRepack installs.
+"""Convert a Qwen3.5-MoE 35B-A3B release -- the shipped Ornith 1.5 35B-A3B --
+from its bf16 checkpoint into the affine 4-bit or 8-bit snapshot
+TinyTitanRepack installs.
 
-AgentWorld's text model is the Qwen3.5-MoE 35B-A3B geometry this runtime
+Its text model is the Qwen3.5-MoE 35B-A3B geometry this runtime
 already runs as the `qwen36` family (2048 hidden, 40 layers, 256 experts at
 top-8, gated-DeltaNet with full attention every fourth layer). What differs
 is the source: Qwen ships it as bf16 under the vision wrapper's tensor names,
-with the routed experts fused per layer. So this is prepare_qwen38.py's job
--- fetch one shard at a time, quantize, write MLX-shaped output, delete the
-shard -- with this family's renames and slot policy, and without Qwen3.8's
-n-gram table, PLE constants and indexer.
+with the routed experts fused per layer. So this is a streaming converter's
+job -- fetch one shard at a time, quantize, write MLX-shaped output, delete the
+shard once its output has reached disk -- with this family's renames and slot
+policy, and without an n-gram table, PLE constants or indexer.
 
 Disk footprint while running: up to twenty source shards (~90 GB), a few
 completed ones waiting to convert, plus the output (about 19.5 GB at 4-bit,
-37.8 GB at 8-bit). The install TinyTitanRepack writes afterwards is a second
-copy of the output.
+37.8 GB at 8-bit). A source shard is not deleted the moment it converts: it
+stays until every tensor converted from it is in a finished output shard, so a
+kill before the first 4 GiB flush resumes from the sources on disk instead of
+re-fetching them. That adds the sources since the last flush -- about 4 GiB of
+output expressed in source bytes, ~14 GB bf16 at this width -- to the peak. The
+install TinyTitanRepack writes afterwards is a second copy of the output.
 
     python3.13 tools/prepare_agentworld.py --plan            # no download
     python3.13 tools/prepare_agentworld.py --bits 4 \\
-        --output .build/agentworld-affine-4bit --work .build/agentworld-shards
+        --output .build/ornith-affine-4bit --work .build/ornith-shards
     python3.13 tools/prepare_agentworld.py --bits 4 8 \\
-        --output .build/agentworld-affine --work .build/agentworld-shards
+        --output .build/ornith-affine --work .build/ornith-shards
         # one download, two snapshots: <output>-4bit and <output>-8bit
 
 Kept at the checkpoint's own bf16 in both widths -- "low-cost data at
@@ -50,8 +55,8 @@ from pathlib import Path
 from queue import Full, Queue
 
 # The progress line lives beside the shell helpers, not in this file, because
-# prepare_qwen38.py draws the identical line: a whole install has to read as one
-# story, and two renderers would drift.
+# every converter in this tree draws the identical line: a whole install has to
+# read as one story, and two renderers would drift.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from progress import Progress  # noqa: E402
 
@@ -69,34 +74,16 @@ except ImportError as exc:  # pragma: no cover - environment, not logic
         "   selects the interpreter that tools/install_models.sh runs these\n"
         "   files with, and this file does not read it)"
     )
-# Every Qwen3.5-MoE 35B-A3B release this converter builds. Pinned commits:
-# the install receipt records the source, and a moved `main` must not
-# silently change what "AgentWorld 4-bit" means.
+# The Qwen3.5-MoE 35B-A3B release this converter builds. Pinned commit: the
+# install receipt records the source, and a moved `main` must not silently
+# change what "Ornith 1.5 35B-A3B 4-bit" means. The AgentWorld, Qwen3.6,
+# KAT-Coder and Ornith-122B entries this table used to carry left with TT-142
+# (their installs are not shipped and the installer cannot dispatch them).
 MODELS = {
-    "agentworld": ("Qwen/Qwen-AgentWorld-35B-A3B", "60d2b0434a53d2e62a7c00a489586815d94ebffb"),
-    "qwen36": ("Qwen/Qwen3.6-35B-A3B", "995ad96eacd98c81ed38be0c5b274b04031597b0"),
     "ornith15": ("ornith-ai/Ornith-1.5-35B-A3B", "10fbf86fed7ecee4a061f8b499a618f46001cac1"),
-    # KAT-Coder-V2.5-Dev is a Qwen3.6-35B-A3B fine-tune, so it has the same
-    # geometry and the same tensor names (`model.language_model.*`, `lm_head`)
-    # as the three above -- verified against its own index rather than assumed:
-    # 31,333 tensors, none outside the namespaces this converter knows, no
-    # `model.visual.*` and no `mtp.*`, so `skipped()` removes nothing here. Its
-    # config declares a `vision_config` and the multimodal wrapper, which is why
-    # the checkpoint was checked for vision tensors rather than trusted to lack
-    # them.
-    "katcoder": ("Kwaipilot/KAT-Coder-V2.5-Dev", "7be56fe773e72b6f5ca93c1ae45d828ddb893922"),
-    # Ornith-1.5-122B: the largest member of the family, the same text
-    # architecture at a wider geometry (hidden 3072, 48 layers, 256 experts at
-    # top-8, F=1024, 32 Q / 2 KV heads, 16 GDN K / 64 V heads). Verified
-    # against the pinned index rather than assumed: 1,949 tensors, of which 333
-    # are `model.visual.*` and 785 are `mtp.*` (both skipped, as on every other
-    # member), leaving 830 text tensors plus the untied `lm_head`. The routed
-    # experts are fused per layer, so this is the same conversion path as
-    # Ornith-1.5-35B-A3B -- no per-expert stacking.
-    "ornith122": ("ornith-ai/Ornith-1.5-122B", "7681ef608624e7532d8164128bcffdbdbaf1b1af"),
 }
-REPO = MODELS["agentworld"][0]
-COMMIT = MODELS["agentworld"][1]
+REPO = MODELS["ornith15"][0]
+COMMIT = MODELS["ornith15"][1]
 BASE = f"https://huggingface.co/{REPO}/resolve/{COMMIT}"
 
 
@@ -126,10 +113,11 @@ TOKENIZER_FILES = (
 
 
 def quantize_affine(value: np.ndarray, bits: int) -> tuple[np.ndarray, ...]:
-    """Identical to prepare_qwen38.quantize_affine, deliberately.
+    """Group-64 affine quantization at the requested width.
 
-    Duplicated rather than imported so neither converter can drift silently;
-    a change to one must be made in the other.
+    It was once duplicated in the Qwen3.8 converter so neither copy could drift
+    silently; that converter left the tree with TT-142 (2026-11-27), so this is
+    now the only copy.
     """
     value = value.astype(np.float32)
     if value.shape[-1] % GROUP_SIZE:
@@ -363,6 +351,11 @@ class FusedExperts:
     Only one layer's tensors are held: `release` drops an entry as soon as its
     last expert lands, so the peak is one layer's three projections (about
     1.5 GiB at 4-bit) plus the writer's open block.
+
+    Each target also records the *source shards* that contributed to it, which
+    is what `hold` answers: an expert in memory is converted bytes that are not
+    on disk yet, so the checkpoint shard it came from may not be deleted until
+    its layer is emitted and the writers flush (see `release_durable_sources`).
     """
 
     def __init__(self) -> None:
@@ -376,7 +369,14 @@ class FusedExperts:
         # is what `_layers` is already keyed by.
         self._seen: set[tuple[int, str]] = set()
 
-    def add(self, name: str, value: np.ndarray, width: int, writer: "OutputWriter") -> None:
+    def add(
+        self,
+        name: str,
+        value: np.ndarray,
+        width: int,
+        writer: "OutputWriter",
+        source: Path | None = None,
+    ) -> None:
         if (width, name) in self._seen:
             raise ValueError(f"duplicate source tensor {name}")
         self._seen.add((width, name))
@@ -387,8 +387,10 @@ class FusedExperts:
         for out_name, piece in routed_slices(name, value):
             target = self._layers.get((width, out_name))
             if target is None:
-                target = {"stack": None, "experts": set()}
+                target = {"stack": None, "experts": set(), "sources": set()}
                 self._layers[(width, out_name)] = target
+            if source is not None:
+                target["sources"].add(source)
             piece = np.ascontiguousarray(piece)
             if routed is None:
                 # Fused source: this one tensor is the whole expert axis.
@@ -439,6 +441,19 @@ class FusedExperts:
             f"{width}-bit {out_name} ({len(target['experts'])} experts)"
             for (width, out_name), target in sorted(self._layers.items())
         ]
+
+    def hold(self) -> set[Path]:
+        """Source shards with at least one expert still buffered here.
+
+        Their converted bytes are only in memory, so the checkpoint shards they
+        came from are the only copy of the work: deleting one before the layer
+        is emitted and the writers flush is what made a killed per-expert
+        conversion re-fetch everything since the last output flush.
+        """
+        held: set[Path] = set()
+        for target in self._layers.values():
+            held |= target["sources"]
+        return held
 
 
 def emit_fused(
@@ -643,7 +658,9 @@ def resolve_url(shard: str) -> str:
     return locations[-1] if locations else f"{BASE}/{shard}"
 
 
-def download(shard: str, work: Path, progress: Progress | None = None) -> Path:
+def download(
+    shard: str, work: Path, progress: Progress | None = None, expected: int | None = None
+) -> Path:
     """Fetch one shard in verified chunks, continuing a partial file.
 
     The host cannot deliver 5.3 GB in one connection: it truncates the response
@@ -663,6 +680,14 @@ def download(shard: str, work: Path, progress: Progress | None = None) -> Path:
     the bytes it lands into it, and routes its own resume and retry messages
     through it so a message never lands in the middle of the bar. Without one it
     prints exactly what it always did, which is what `--plan` and the tests see.
+
+    `expected` is the shard's size, which `main` has already derived for every
+    shard to size the progress line. A file already that long is what a killed
+    run leaves behind before its output flushes, and it is returned without a
+    *body* fetch: the resume that matters on a 250 GB fetch must not move bytes
+    it already has. The size is still re-derived from the shard's own header
+    when it is not known here, because that header, not a server's word, is
+    what makes a partly-written file detectable.
     """
 
     def tell(text: str) -> None:
@@ -677,7 +702,12 @@ def download(shard: str, work: Path, progress: Progress | None = None) -> Path:
         raise InterruptedError(f"{shard}: stopped before this shard started")
     dest = work / shard
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if expected is not None and dest.is_file() and dest.stat().st_size == expected:
+        if progress is not None:
+            progress.add(expected)
+        return dest
     expected = expected_size(shard)
+
     have = dest.stat().st_size if dest.exists() else 0
     if have > expected:
         # Longer than the shard can be: a previous run appended wrongly.
@@ -685,6 +715,8 @@ def download(shard: str, work: Path, progress: Progress | None = None) -> Path:
         dest.unlink()
         have = 0
     if have == expected:
+        if progress is not None:
+            progress.add(expected)
         return dest
     if have:
         tell(f"    {shard}: resuming at {have / 1e9:.2f} GB of {expected / 1e9:.2f} GB")
@@ -981,6 +1013,19 @@ class OutputWriter:
         if self.bytes >= OUTPUT_SHARD_BYTES:
             self.flush()
 
+    def offset(self) -> int:
+        """The output position after the last tensor added, right now.
+
+        `total` is every byte converted so far, adopted shards included, so this
+        is where a source's last tensor ended in the output stream. Recorded per
+        source, it is what `release_durable_sources` compares a flush against.
+        """
+        return self.total
+
+    def written(self) -> int:
+        """The bytes in *finished* output shards; the open block is not counted."""
+        return self.total - self.bytes
+
     def flush(self) -> None:
         if not self.block:
             return
@@ -1003,10 +1048,26 @@ class OutputWriter:
             final[old_key] = f"model-{n:05d}-of-{self.shard_no:05d}.safetensors"
         for n in range(1, self.shard_no + 1):
             src = self.out / f"model-{n:05d}.safetensors"
-            src.rename(self.out / f"model-{n:05d}-of-{self.shard_no:05d}.safetensors")
-        (self.out / "model.safetensors.index.json").write_text(
+            done = self.out / f"model-{n:05d}-of-{self.shard_no:05d}.safetensors"
+            if src.exists():
+                src.rename(done)
+            elif not done.exists():
+                # Neither name is there: the snapshot is not this run's to
+                # finish, and saying so is better than renaming a shard that
+                # does not exist (AUD-0102).
+                raise FileNotFoundError(f"{src} is missing from the converted snapshot")
+            # A kill between two renames leaves the earlier shards renamed;
+            # this run renames the rest and leaves those alone.
+        index = self.out / "model.safetensors.index.json"
+        # The index is what makes the snapshot loadable, so it is written
+        # beside and renamed: a kill mid-write must not leave a torn document
+        # that the next run then refuses to adopt (AUD-0102; the qwen38
+        # converter had the same defect, AUD-0077).
+        temporary = self.out / ".model.safetensors.index.json.tmp"
+        temporary.write_text(
             json.dumps({"metadata": {"total_size": self.total}, "weight_map": final}, indent=1)
         )
+        os.replace(temporary, index)
 
 
 def convert_shard(
@@ -1023,7 +1084,7 @@ def convert_shard(
                 # checkpoint supplies one expert per tensor, and the repacker
                 # needs the whole layer's stack in one tensor.
                 for width, writer in writers.items():
-                    fused.add(name, value, width, writer)
+                    fused.add(name, value, width, writer, path)
                 continue
             for out_name, _ in outputs_for(name, list(value.shape)):
                 if out_name.endswith("switch_mlp.gate_proj.weight"):
@@ -1044,6 +1105,41 @@ def convert_shard(
                     writer.add(stem + ".scales", scales)
                     writer.add(stem + ".biases", biases)
     fused.release(experts_per_layer, writers)
+
+
+def release_durable_sources(
+    pending: dict[Path, dict[int, int]],
+    writers: dict[int, "OutputWriter"],
+    fused: "FusedExperts",
+) -> None:
+    """Unlink every converted source whose output has reached disk.
+
+    `pending` pairs a source shard with the output offset its last tensor ended
+    at, per width (`writer.offset()` when it was converted). `written()` counts
+    only finished shards, so `written >= offset` is exactly "every tensor
+    converted from this source has been written". A source is dropped only when
+    *every* width has written past it -- on a `--bits 4 8` pass the two writers
+    hold different byte counts.
+
+    A per-expert checkpoint's routed experts are held in `FusedExperts` until
+    their whole layer has arrived, which can be many shards later; `fused.hold()`
+    names those sources, and they stay even after the writers are past them.
+
+    An empty-block test (`bytes == 0`) is the wrong instrument here and was the
+    first shape tried: `add` flushes in the middle of a shard, so at a shard
+    boundary the open block is almost never empty, and a rule that waits for it
+    keeps the whole checkpoint on disk until `finish` -- measured on the test
+    fixture, every source at every threshold but 1. The offset makes the release
+    point the flush that passes the source, not a coincidence of where a shard
+    happened to end.
+    """
+    held = fused.hold()
+    for source, offsets in list(pending.items()):
+        if source in held:
+            continue
+        if all(writers[width].written() >= offset for width, offset in offsets.items()):
+            source.unlink(missing_ok=True)
+            del pending[source]
 
 
 def plan(index: dict, width: int) -> None:
@@ -1096,7 +1192,7 @@ def main() -> int:
     ap.add_argument(
         "--model",
         choices=sorted(MODELS),
-        default="agentworld",
+        default="ornith15",
         help="which release to convert (pinned repo and commit)",
     )
     ap.add_argument(
@@ -1164,6 +1260,20 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     # Shards that carry only skipped tensors (vision, MTP) are not fetched.
     shards = sorted({s for n, s in index["weight_map"].items() if not skipped(n)})
+    # Say what the resume can reuse *before* the first shard request: a run that
+    # was killed leaves its in-flight sources in `--work`, and a source is kept
+    # there until every tensor converted from it is in a finished output shard
+    # (see `release_durable_sources`). A complete one is re-read from disk
+    # instead of fetched; a partial one continues from its last byte.
+    resumable = [s for s in shards if (work / s).is_file()]
+    if resumable:
+        resumable_bytes = sum((work / s).stat().st_size for s in resumable)
+        print(
+            f"  resuming: {len(resumable)} checkpoint shard(s) already in {work} "
+            f"({resumable_bytes / 1e9:.2f} GB); a complete one is not downloaded "
+            "again, a partial one continues from its last byte",
+            flush=True,
+        )
     if len(widths) == 1:
         outputs = {widths[0]: args.output}
     else:
@@ -1191,23 +1301,31 @@ def main() -> int:
     # run at once (a small fetch pool feeds the converter), so a download bar
     # and a convert bar would fight over the terminal; one line carrying both
     # numbers says exactly where the run is.
-    def stage_total() -> float | None:
-        total = 0.0
-        for name in shards:
-            try:
-                total += expected_size(name)
-            except Exception:  # noqa: BLE001  # an unreadable header is not fatal here
-                return None
-        return total or None
-
-    progress = Progress("converting", stage_total())
+    #
+    # The sizes are derived once here and handed to `download`, so a source that
+    # is already complete on disk is not asked for again -- and an unreadable
+    # header stays non-fatal for the line, while the fetch reports it itself.
+    sizes: dict[str, int] = {}
+    for name in shards:
+        try:
+            sizes[name] = expected_size(name)
+        except Exception:  # noqa: BLE001  # an unreadable header is not fatal here
+            continue
+    progress = Progress("converting", sum(sizes.values()) or None)
+    # A source may leave `--work` only once the output it produced is in a
+    # finished shard, recorded as the offset its last tensor ended at. The
+    # writers buffer up to `OUTPUT_SHARD_BYTES` (4 GiB) and, for a per-expert
+    # checkpoint, `FusedExperts` holds experts until their layer is whole, so a
+    # kill before that flush resumes from these files instead of fetching them.
+    pending: dict[Path, dict[int, int]] = {}
     done = 0
     try:
-        for path in prefetch_shards(shards, lambda s: download(s, work, progress)):
+        for path in prefetch_shards(shards, lambda s: download(s, work, progress, sizes.get(s))):
             done += 1
             progress.show(f"{done}/{len(shards)} shards  {progress.amount}")
             convert_shard(path, writers, fused, experts_per_layer)
-            path.unlink()
+            pending[path] = {width: writer.offset() for width, writer in writers.items()}
+            release_durable_sources(pending, writers, fused)
     except BaseException:
         stop_download()
         progress.finish()
@@ -1228,6 +1346,11 @@ def main() -> int:
             fetch_tokenizer(out)
         print(f"\naffine snapshot written to {out}")
         print(f"  {writer.shard_no} shards, {writer.total / 1e9:.1f} GB")
+    # The completion point, after every writer's `finish`: each block is empty
+    # and every shard is named, so no source has a reader left. Not earlier, so
+    # a failure between the last conversion and this line (a tokenizer fetch, a
+    # config write) still leaves the sources a retry converts from disk.
+    release_durable_sources(pending, writers, fused)
     return 0
 
 

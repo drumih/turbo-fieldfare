@@ -48,6 +48,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
     /// generation.
     let forwardStepGate = ForwardStepGate()
 
+    /// A failed decode's drain count and the fault seam (AUD-0089). The type
+    /// lives in `RealForwardRunner+FailureDrains.swift` to keep this file under
+    /// the line cap.
+    let failureDrains = DecodeFailureDrains()
+
     // Kernels
     let embedInt4: EmbedLookupInt4
     let affineEmbed: AffineQuantEmbeddingLookup?

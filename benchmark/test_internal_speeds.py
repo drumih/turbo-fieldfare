@@ -140,6 +140,26 @@ class MissingAneReasonTests(unittest.TestCase):
         self.assertNotIn("export one", reason)
 
 
+class DefaultModelTests(unittest.TestCase):
+    """The record taken without `--model` is the shipped install.
+
+    It was the dense Qwen 3.5 4B, whose engines left with TT-142 slice (b). The
+    release runbook records the default, so that step measured a directory that
+    no longer exists while every other part of the release passed (AUD-0111).
+    The expected directory is read from the installer menu, so a rename moves
+    both together instead of leaving a literal behind.
+    """
+
+    def test_the_default_is_the_installer_catalogue_default(self):
+        catalogue = (ROOT / "tools/install_models.sh").read_text(encoding="utf-8")
+        block = catalogue.split("CATALOGUE=(", 1)[1].split("\n)", 1)[0]
+        row = next(line for line in block.splitlines() if line.strip().startswith('"ornith15|'))
+        directory = row.strip().strip('"').split("|")[1]
+        self.assertEqual(directory, "ornith-1.5_35B_A3B_4Bit", row)
+        self.assertEqual(internal_speeds.DEFAULT_MODEL, f"models/{directory}")
+        self.assertNotIn("qwen3.5_4B_4Bit", internal_speeds.DEFAULT_MODEL)
+
+
 class NewestBaselineTests(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
@@ -288,7 +308,6 @@ class CompareTests(unittest.TestCase):
                 "total_seconds": 6.0,
             },
             "gpu": {"qkv_gemv_gbps": 70.0, "routed_moe_gbps": 44.0, "gdn_inproj_gbps": 77.0},
-            "cpu": {"best_gbps": 43.0},
             "quality": {"keyword_coverage": 0.5, "response_sha256": "abc"},
         }
         for dotted, value in overrides.items():
@@ -334,7 +353,6 @@ class CompareTests(unittest.TestCase):
             "model": {"path": "models/qwen3.5_4B_4Bit", "prompt": "x"},
             "environment": {"git_describe": "v5.18"},
             "gpu": {"error": "qkv_gemv: exit 1", "output": "…"},
-            "cpu": {"error": "cpugemv: exit 1", "output": "…"},
             "generation": {"error": "cli exit 1", "stderr": "…"},
         }
         self.assertFalse(internal_speeds.compare(self.candidate(), broken, 10.0))
@@ -346,7 +364,7 @@ class CompareTests(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             internal_speeds.compare(self.candidate(), self.candidate(), 10.0)
         printed = buffer.getvalue()
-        self.assertIn("10 metric(s) compared", printed)
+        self.assertIn("9 metric(s) compared", printed)
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             internal_speeds.compare(

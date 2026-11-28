@@ -49,7 +49,13 @@ public struct SparseIndexerConfig: Sendable, Equatable {
 
     public static let none = SparseIndexerConfig(
         numHeads: 0, numKVHeads: 0, headDim: 0, budget: 0, compressRatio: 0)
-    public var enabled: Bool { budget > 0 }
+    /// A budget alone is not enough: the indexer pools blocks of
+    /// `compressRatio` cells and divides by it, and a manifest that names a
+    /// budget without a ratio (or names 0) produced `enabled == true` with a
+    /// zero divisor — a trap in `QSAIndexer` and a hardware divide in
+    /// `qsa.metal` (AUD-0093). With either half missing the config is simply
+    /// off, which runs the exact dense attention path: slower, never wrong.
+    public var enabled: Bool { budget > 0 && compressRatio > 0 }
 }
 
 /// Hashed n-gram "per-layer embedding" configuration (Qwen3.8-Flash-Next).
@@ -98,9 +104,9 @@ public struct PLEConfig: Sendable, Equatable {
 ///
 /// `attnOutputGate` says whether a gate exists; this says which function turns
 /// the gate projection into a multiplier. Qwen's families use `sigmoid`, where
-/// reading a K2 install as `softplus` would still produce bounded, positive
-/// gates and fluent nonsense rather than a shape error -- so it is declared
-/// per family and read from the manifest, never assumed.
+/// reading a softplus-gated install as `sigmoid` would still produce bounded,
+/// positive gates and fluent nonsense rather than a shape error -- so it is
+/// declared per family and read from the manifest, never assumed.
 public enum AttentionGateFunction: String, Sendable, Equatable {
     case none
     case sigmoid
@@ -108,7 +114,7 @@ public enum AttentionGateFunction: String, Sendable, Equatable {
     case softplus
 }
 
-/// K2-Horizon's MoVA (mixture of value experts) attention block.
+/// A MoVA (mixture of value experts) attention block.
 ///
 /// Every sparse layer replaces `v_proj` with a router over `numExperts` linear
 /// value experts: the selected `topKExperts` outputs pass through `activation`

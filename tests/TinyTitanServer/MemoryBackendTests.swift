@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import TinyTitan
 import TinyTitanMemory
 @testable import TinyTitanCore
 
@@ -655,5 +654,170 @@ import TinyTitanMemory
         }
         #expect(ids.count == 2)
         #expect(inner.callCount == 2)
+    }
+
+    /// A new conversation is a new (workspace, first user message) key, and
+    /// the API never says a conversation ended. Before the bound, every key
+    /// left its context, frozen instruction, turn index and consolidated
+    /// position in the actor for the life of the process, so a long-lived
+    /// server grew without limit (AUD-0067).
+    @Test func conversationStateIsBoundedAndEvictsTheOldest() async throws {
+        let (service, configuration) = service(tools: false)
+        let backend = MemoryBackend(
+            wrapping: ScriptedBackend([]), service: service,
+            configuration: configuration)
+
+        let capacity = MemoryBackend.maximumConversations
+        var ids: [String] = []
+        for index in 0..<(capacity + 2) {
+            let conversation = request("conversation \(index)")
+            ids.append(await backend.conversationKey(for: conversation))
+            _ = try await backend.generate(conversation, onEvent: { _ in })
+        }
+
+        // Capped, and the cap is the documented one rather than whatever the
+        // run happened to reach.
+        let contexts = await backend.contexts
+        #expect(contexts.count == capacity)
+        // The oldest left, the newest stayed, and an entry past the boundary
+        // is old too: an off-by-one that evicted only one entry would pass a
+        // "count is capped" check once and then grow again.
+        #expect(contexts[ids[0]] == nil)
+        #expect(contexts[ids[1]] == nil)
+        #expect(contexts[ids[2]] != nil)
+        #expect(contexts[ids[capacity + 1]] != nil)
+
+        let recency = await backend.conversationRecency
+        let installed = await backend.installedInstructions
+        let turns = await backend.turnIndex
+        #expect(recency.count == capacity)
+        #expect(installed.count == capacity)
+        #expect(turns.count == capacity)
+        #expect(installed[ids[0]] == nil)
+        #expect(turns[ids[0]] == nil)
+        #expect(installed[ids[capacity + 1]] != nil)
+    }
+
+    /// A request whose system message declares a working directory, which is
+    /// what turns into a memory workspace (and so a scope).
+    private func requestDeclaring(_ directory: String, _ text: String)
+        -> ValidatedChatRequest
+    {
+        ValidatedChatRequest(
+            messages: [
+                GFTokenizer.Message(
+                    role: .system, content: "Working directory: \(directory)"),
+                GFTokenizer.Message(role: .user, content: text),
+            ],
+            tools: [],
+            stream: false,
+            includeUsage: false,
+            generationConfig: GenerationConfig(maxNewTokens: 32),
+            maximumCompletionTokens: 32)
+    }
+
+    /// A scope comes from a working directory the *client* declares, so the
+    /// number of scopes is client-controlled: one pending context and one idle
+    /// timer per declared directory, dropped only when the timer fires. Before
+    /// the bound, a client that declared a new directory on every request grew
+    /// the scope maps until each timer expired (AUD-0087).
+    @Test func scopeStateIsBoundedAndEvictsTheOldest() async throws {
+        let (service, configuration) = service(tools: false)
+        var consolidating = configuration
+        consolidating.sessionConsolidation = true
+        // Long enough that no timer fires during the test: what is measured is
+        // the bound, not the consolidation.
+        consolidating.consolidationIdleSeconds = 3_600
+        let backend = MemoryBackend(
+            wrapping: ScriptedBackend([]), service: service,
+            configuration: consolidating)
+
+        let capacity = MemoryBackend.maximumScopes
+        var scopes: [MemoryScope] = []
+        for index in 0..<(capacity + 2) {
+            let request = requestDeclaring("/tmp/project-\(index)", "turn \(index)")
+            _ = try await backend.generate(request, onEvent: { _ in })
+            let keys = await backend.unconsolidated.keys
+            if let newest = keys.first(where: {
+                $0.workspace.hasSuffix(
+                    MemoryConfiguration.workspaceIdentifier(
+                        forPath: "/tmp/project-\(index)"
+                    ).suffix(40))
+            }) {
+                scopes.append(newest)
+            }
+        }
+
+        let unconsolidated = await backend.unconsolidated
+        let timers = await backend.idleTimers
+        let recency = await backend.scopeRecency
+        #expect(unconsolidated.count == capacity)
+        #expect(timers.count == capacity)
+        #expect(recency.count == capacity)
+        #expect(scopes.count == capacity + 2, "could not identify \(scopes.count) scopes")
+        // The oldest two left, the newest stayed, and no timer outlived its
+        // context: a scope with a timer and no pending context is a leak that
+        // would survive the bound.
+        #expect(unconsolidated[scopes[0]] == nil)
+        #expect(unconsolidated[scopes[1]] == nil)
+        #expect(unconsolidated[scopes[capacity + 1]] != nil)
+        #expect(timers[scopes[0]] == nil)
+        #expect(
+            Set(unconsolidated.keys) == Set(timers.keys),
+            "the two scope maps disagree")
+    }
+
+    /// The sibling half of AUD-0087: `refusedDirectories` is bounded by its
+    /// predicate rather than by a cap — only the home directory, its parent and
+    /// `/` are refused — so repeating them cannot grow it.
+    @Test func refusedDirectoriesCannotGrowPastItsPredicate() async throws {
+        let (service, configuration) = service(tools: false)
+        var consolidating = configuration
+        consolidating.sessionConsolidation = true
+        let backend = MemoryBackend(
+            wrapping: ScriptedBackend([]), service: service,
+            configuration: consolidating)
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let parent = URL(fileURLWithPath: home).deletingLastPathComponent().path
+        for _ in 0..<5 {
+            for path in [home, parent] {
+                _ = try await backend.generate(
+                    requestDeclaring(path, "hello"), onEvent: { _ in })
+            }
+        }
+        let refused = await backend.refusedDirectories
+        #expect(refused.count == 2, "refusals recorded: \(refused)")
+    }
+
+    /// The counterpart of eviction: an explicit session end must drop the
+    /// companion entries too, or the maps that the eviction bounds would keep
+    /// one dead conversation's instruction and turn counter forever.
+    @Test func endingAConversationDropsEverythingKeyedByIt() async throws {
+        let (service, configuration) = service(tools: false)
+        let backend = MemoryBackend(
+            wrapping: ScriptedBackend([completion("hi")]), service: service,
+            configuration: configuration)
+        let conversation = request("the only conversation")
+        _ = try await backend.generate(conversation, onEvent: { _ in })
+        let id = await backend.conversationKey(for: conversation)
+
+        let liveContexts = await backend.contexts
+        let liveInstructions = await backend.installedInstructions
+        let liveTurns = await backend.turnIndex
+        #expect(liveContexts[id] != nil)
+        #expect(liveInstructions[id] != nil)
+        #expect(liveTurns[id] == 1)
+
+        await backend.endSession(conversation: id)
+
+        let closedContexts = await backend.contexts
+        let closedInstructions = await backend.installedInstructions
+        let closedTurns = await backend.turnIndex
+        let closedThrough = await backend.consolidatedThrough
+        #expect(closedContexts[id] == nil)
+        #expect(closedInstructions[id] == nil)
+        #expect(closedTurns[id] == nil)
+        #expect(closedThrough[id] == nil)
     }
 }

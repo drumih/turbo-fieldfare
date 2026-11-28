@@ -38,10 +38,18 @@ public actor MemoryBackend: ServerInferenceBackend, PromptTokenCounting, Residen
     var installedInstructions: [String: String] = [:]
     /// Turn counter per conversation, for the journal.
     var turnIndex: [String: Int] = [:]
+    /// Conversation keys in least-recently-used order, oldest first, so the
+    /// per-conversation maps can be bounded. See
+    /// `MemoryBackend+Conversations.swift` for why they have to be.
+    var conversationRecency: [String] = []
     /// Read once. The workspace guard needs it per request, and reading the
     /// environment per request is the pattern that once cost 40% of a token.
     let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     /// Declared directories already refused, so each is logged once.
+    ///
+    /// Bounded by construction rather than by a cap: the refusal predicate
+    /// admits exactly three paths (the home directory, its parent, and `/`),
+    /// so it can never hold more (AUD-0087, verified by test).
     var refusedDirectories: Set<String> = []
     /// Sessions with turns not yet distilled into memory, by scope. One per
     /// scope: a new session in a scope replaces the pending one, and the
@@ -49,6 +57,11 @@ public actor MemoryBackend: ServerInferenceBackend, PromptTokenCounting, Residen
     var unconsolidated: [MemoryScope: MemorySessionContext] = [:]
     /// The idle timer per scope. Reset on every turn; fires consolidation.
     var idleTimers: [MemoryScope: Task<Void, Never>] = [:]
+    /// Scopes with consolidation state, least recently used first, so the
+    /// scope-keyed maps below are bounded the way the per-conversation ones
+    /// are (AUD-0087). A scope comes from a *declared* working directory, which
+    /// a client supplies, so the number of scopes is client-controlled.
+    var scopeRecency: [MemoryScope] = []
     /// A session that rolled over before its idle timer fired. Consolidated
     /// as soon as the current request has returned, never before.
     var pendingAfterTurn: [MemoryScope: MemorySessionContext] = [:]
@@ -345,14 +358,6 @@ public actor MemoryBackend: ServerInferenceBackend, PromptTokenCounting, Residen
             workspace: placement.workspace)
     }
 
-    /// Runs the session-end hook, if consolidation is on. The engine calls
-    /// this when a conversation is finished with; nothing calls it
-    /// automatically, because the API has no end-of-conversation signal.
-    public func endSession(conversation id: String) async {
-        guard let context = contexts.removeValue(forKey: id) else { return }
-        await service.endSession(context)
-    }
-
     /// Resolves, and caches, the memory session for this conversation.
     func sessionContext(for request: ValidatedChatRequest) async
         -> MemorySessionContext?
@@ -361,7 +366,10 @@ public actor MemoryBackend: ServerInferenceBackend, PromptTokenCounting, Residen
         let id = ServerMemory.sessionIdentifier(
             messages: request.messages,
             workspace: placement.workspace)
-        if let existing = contexts[id] { return existing }
+        if let existing = contexts[id] {
+            noteConversationUse(id)
+            return existing
+        }
         let focus = request.messages.first { $0.role == .user }?.content
             .map { String($0.prefix(600)) }
         guard
@@ -373,6 +381,8 @@ public actor MemoryBackend: ServerInferenceBackend, PromptTokenCounting, Residen
                 focus: focus)
         else { return nil }
         contexts[id] = context
+        noteConversationUse(id)
+        evictConversationsIfOverCapacity()
         // A new session in a scope whose last session still has undistilled
         // turns is a rollover: the end-of-conversation signal the API never
         // sends. The previous session is consolidated once this request has
@@ -428,19 +438,13 @@ extension MemoryBackend {
 /// memory type is constructed.
 public enum ServerMemoryFactory {
     /// - Parameters:
-    ///   - modelsDirectory: where a side-engine install is looked up. Nil
-    ///     leaves the engine off unless a directory is named in the
-    ///     environment, and an engine that is off changes nothing.
-    ///   - isClientGenerating: read before every token the side-engine
-    ///     produces, so it takes one thread while a person is waiting and the
-    ///     performance cores in the gaps. The background retrieval pass gates
-    ///     on the same read — `isIdle` is its inverse — so T7 runs only in a
-    ///     window where nobody is waiting. Nil leaves the width alone and the
-    ///     pass ungated, which is what a test or a benchmark wants.
+    ///   - isClientGenerating: the read the background retrieval pass gates
+    ///     on — `isIdle` is its inverse — so a pass runs only in a window where
+    ///     nobody is waiting. Nil leaves the pass ungated, which is what a test
+    ///     or a benchmark wants.
     package static func wrap(
         _ backend: any ServerInferenceBackend,
         configuration: MemoryConfiguration = .fromEnvironment(),
-        modelsDirectory: String? = nil,
         isClientGenerating: (@Sendable () -> Bool)? = nil
     )
         -> any ServerInferenceBackend
@@ -449,23 +453,18 @@ public enum ServerMemoryFactory {
             if let reason = configuration.disabledReason { ServerLog.memory(reason) }
             return backend
         }
-        // Built before the service because the service holds the port. The
-        // weights are not read until the first judgement.
-        let sideEngine = ServerSideEngineFactory.make(
-            modelsDirectory: modelsDirectory,
-            isClientGenerating: isClientGenerating)
-        // Spelled out rather than mapped: nesting the closure inside
-        // `MemoryService(...)`, or even inside an optional `map`, made the
-        // type checker crash rather than infer.
         let isIdle: (@Sendable () -> Bool)?
         if let isClientGenerating {
             isIdle = { !isClientGenerating() }
         } else {
             isIdle = nil
         }
+        // No side engine: its only implementation was a dense CPU model no
+        // shipped install provides (TT-142 slice (b)). The memory service
+        // keeps the optional port for a future judge.
         let service = MemoryService(
             configuration: configuration,
-            sideEngine: sideEngine.map { SideEngineMemoryAdapter(engine: $0) },
+            sideEngine: nil,
             isIdle: isIdle
         ) { event in
             ServerLog.memory(event.message)

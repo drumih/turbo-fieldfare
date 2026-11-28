@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import TinyTitanCore
 
-@testable import TinyTitan
 @testable import TinyTitanLib
 @testable import TinyTitanServerCore
 

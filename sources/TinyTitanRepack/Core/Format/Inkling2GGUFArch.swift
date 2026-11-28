@@ -13,10 +13,12 @@ enum Inkling2GGUFArch {
             }
             return value
         }
-        func int(_ key: String) throws -> Int { Int(try number(key)) }
+        func int(_ key: String) throws -> Int {
+            try Self.integer(try number(key), field: "inkling2.\(key)")
+        }
         func firstOf(_ key: String) throws -> Int {
             if let list = header.numbers("inkling2." + key), let first = list.first {
-                return Int(first)
+                return try Self.integer(first, field: "inkling2.\(key)[0]")
             }
             return try int(key)
         }
@@ -28,8 +30,15 @@ enum Inkling2GGUFArch {
         let loopEnd = try int("loop.core_end")
         let passes = try int("num_loops")
         let unrolled = try int("block_count")
-        let stored = unrolled - (passes - 1) * (loopEnd - loopStart)
-        guard loopStart >= 0, loopEnd > loopStart, passes >= 1, stored > 0, loopEnd <= stored else {
+        guard loopStart >= 0, loopEnd > loopStart, passes >= 1 else {
+            throw RepackError.configurationInvalid(
+                detail: "Inkling 2 loop geometry \(loopStart)..<\(loopEnd) x \(passes) "
+                    + "does not fit \(unrolled) layer visits")
+        }
+        let stored = try Inkling2Arch.storedLayers(
+            unrolled: unrolled, loopStart: loopStart, loopEnd: loopEnd, passes: passes,
+            field: "Inkling 2 loop geometry")
+        guard stored > 0, loopEnd <= stored else {
             throw RepackError.configurationInvalid(
                 detail: "Inkling 2 loop geometry \(loopStart)..<\(loopEnd) x \(passes) "
                     + "does not fit \(unrolled) layer visits")
@@ -50,7 +59,8 @@ enum Inkling2GGUFArch {
                 experts: try int("expert_count"),
                 expertsPerToken: try int("expert_used_count"),
                 localLayers: try slidingLayers(
-                    header, stored: stored, loopStart: loopStart, loopEnd: loopEnd),
+                    header, stored: stored, loopStart: loopStart, loopEnd: loopEnd,
+                    passes: passes),
                 tiedEmbeddings: !header.tensors.contains { $0.name == "output.weight" },
                 loopStart: loopStart, loopEnd: loopEnd, loopPasses: passes,
                 loopGateRank: try number("loop.gate_rank"),
@@ -70,21 +80,52 @@ enum Inkling2GGUFArch {
                 quantGroupSize: 32))
     }
 
+    /// A metadata value as an exact `Int`, or a typed error.
+    ///
+    /// `Int(exactly:)` rejects NaN, ±infinity, a fractional value and anything
+    /// outside `Int`; a plain `Int(_: Double)` traps on all of those, and the
+    /// values come from a downloaded GGUF's metadata.
+    static func integer(_ value: Double, field: String) throws -> Int {
+        guard let exact = Int(exactly: value) else {
+            throw RepackError.configurationInvalid(
+                detail: "Inkling 2 GGUF \(field) is \(value), not an exact integer")
+        }
+        return exact
+    }
+
     /// The stored layers that use sliding-window attention. The GGUF's pattern
     /// lists one flag per layer *visit* (48); a stored layer's flag is the one
     /// at its first visit — the loop repeats layers, it does not change them.
     static func slidingLayers(
-        _ header: GGUFHeaderV3, stored: Int, loopStart: Int, loopEnd: Int
+        _ header: GGUFHeaderV3, stored: Int, loopStart: Int, loopEnd: Int, passes: Int
     ) throws -> [Int] {
         guard let pattern = header.numbers("inkling2.attention.sliding_window_pattern") else {
             throw RepackError.configurationInvalid(
                 detail: "Inkling 2 GGUF lacks inkling2.attention.sliding_window_pattern")
         }
-        let passes = Int(header.number("inkling2.num_loops") ?? 1)
+        return try slidingLayers(
+            pattern: pattern, stored: stored, loopStart: loopStart, loopEnd: loopEnd,
+            passes: passes)
+    }
+
+    /// The same mapping over an explicit pattern, so the loop arithmetic can be
+    /// tested without a header.
+    static func slidingLayers(
+        pattern: [Double], stored: Int, loopStart: Int, loopEnd: Int, passes: Int
+    ) throws -> [Int] {
+        let extraLayers = try Inkling2Arch.extraLoopLayers(
+            loopStart: loopStart, loopEnd: loopEnd, passes: passes,
+            field: "sliding-window loop geometry")
         return try (0..<stored).filter { layer in
             // Layers before the loop's end first appear at their own index; a
             // layer after it follows the core's extra passes.
-            let visit = layer < loopEnd ? layer : layer + (passes - 1) * (loopEnd - loopStart)
+            let visit: Int
+            if layer < loopEnd {
+                visit = layer
+            } else {
+                visit = try Inkling2Arch.checkedAdd(
+                    layer, extraLayers, field: "sliding-window visit")
+            }
             guard visit < pattern.count else {
                 throw RepackError.configurationInvalid(
                     detail: "sliding_window_pattern has \(pattern.count) entries, no visit \(visit)"

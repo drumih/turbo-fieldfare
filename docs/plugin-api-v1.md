@@ -67,11 +67,13 @@ These are the 7.0 Core contracts, unchanged:
 |---|---|
 | `prepareLoad` | Plan from `SessionBuildOptions`. `maxContext` is the asked window; `expertCacheBudgetBytes` is `--ram-budget` (whole process); `expertCacheSlots` is explicit slots. Return an `EngineLoadPlan`; put the plugin's own plan in `engineConfiguration`. Log the plan through `host.log`. |
 | `metadata`, `resolveArchitecture`, `preview` | Identity (model id, family label, bits, sampling profile, reasoning control) and geometry from the install, without loading weights. |
+| `identity` (optional factory closure, TT-134) | The host-facing identity a catalog or `doctor` shows before load: catalog id, display name, family, width, sampling, thinking levels, an optional context cap, and a refusal for a family no front end can serve (or only this CLI cannot). Read from the manifest alone; nil for a factory that does not describe its installs. |
 | `buildModel` / `buildModelWithSlots` | The `EngineModel`. |
 | `buildRunner` | The `EngineRunner`, sized from the plan. Its `maxContext` is the granted window; the session uses `min(asked, granted)`. |
 | `runRawCompletion` | The generation loop (§5). |
 | `perSlotBytes` | Bytes per extra concurrent sequence; a value no budget meets keeps the width at 1. |
 | `tokenizerFolder` | A folder with `tokenizer.json` and `chat_template.jinja` when the install does not keep `tokenizer/`; nil otherwise. |
+| `tokenizerSourceIsPresent` | Optional cheap predicate (a local file or manifest fact, never a parse or write) that says the install carries the source `tokenizerFolder` exports from. The catalog checks it instead of trusting the hook's presence; nil means the hook itself is the check, or there is none. |
 | `mtpDecoder`, `makeWarmup` | Optional. |
 
 **Runner obligations:**
@@ -109,7 +111,7 @@ These are the 7.0 Core contracts, unchanged:
 
 A plugin declares its chat format via `EnginePlugin.chatDialect(for:)` (TPP/1.1,
 TT-132), returning one of Core's reference `ChatDialect` values
-(`ChatMLDialect`, `K2Dialect`, `InklingDialect`) or a plugin-owned conformer.
+(`ChatMLDialect`, `InklingDialect`) or a plugin-owned conformer.
 The 6.x fallback adapter returns `nil` and defers to tokenizer auto-detection.
 
 ## 7. Conformance: when a plugin is "supported"

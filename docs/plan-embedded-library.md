@@ -132,8 +132,10 @@ and `Model` is not formally `Sendable` — several call sites use
 
 ```
 TinyTitanLib          the supported facade (public) + the orchestrator it drives (package)
-   └── TinyTitan        the runtime: TinyTitanFormat + TinyTitanKernelsC + the forward runner
-TinyTitanVariants     the 7.0 factory surface: selection table, variant factories,
+   └── TinyTitanCore   the generic library + TinyTitanFormat + TinyTitanKernelsC
+   └── Engine plugins  one standalone target per shipped model (Ornith35B4Bit,
+                      Inkling2GGUFQ4, Inkling2NVFP4); dense engines beside them
+TinyTitanVariants     the factory surface: plugin registry, variant factories,
                       dense CPU selection; shared by the CLI and the server
 TinyTitanCPUEngine    the dense CPU backend (`CPUModelBackend`) + the public
                       `CPUEngine` facade over the same `Session`
@@ -142,20 +144,27 @@ TinyTitanCLICore      the CLI, rebuilt ON TinyTitanLib (routes through TinyTitan
 TinyTitanC (optional) the C ABI: tinytitan.h over an opaque handle
 ```
 
-The runtime target keeps the name `TinyTitan` (the first draft called it
-`TinyTitanEngine`; renaming it would churn every import in the tree for no
-behavioural gain, and §9.5 is still open on naming). What matters is the layer
-above it: `TinyTitanLib` is a **product**, and the runtime is not — see
+> **Superseded in part, 2026-11-28 (TT-142 slice (b)).** The
+> `TinyTitanCPUEngine` row and the dense engines beside the plugins are gone;
+> see the decision above. The current product is `TinyTitanLib` +
+> `TinyTitanVariants` (+ `TinyTitanCore` and `TinyTitanPluginAPI`), and the
+> current target list is `docs/repository-layout.md`. The rest of this section
+> is the 2026-10-02 design record, kept as history.
+
+There is no single runtime target any more. Each shipped model is its own
+engine plugin target under `sources/Engines/`, and the generic pieces they
+share live in `TinyTitanCore` and `TinyTitanFormat`. What matters is the layer
+above them: `TinyTitanLib` is a **product**, and the engines are not — see
 `docs/repository-layout.md`.
 
 - **Variant construction is a target, not a server detail.**
-  `TinyTitanVariants` holds the selection table and the variant factories, and
-  the `TinyTitanLib` *product* carries it beside `TinyTitanLib`,
-  `TinyTitanLegacyEngine` and `TinyTitanCPUEngine`. The facade target still imports no engine module; the
+  `TinyTitanVariants` holds the plugin registry and the variant factories, and
+  the `TinyTitanLib` *product* carries it beside `TinyTitanLib` and
+  `TinyTitanCPUEngine`. The facade target still imports no engine module; the
   CLI and an embedder both construct an engine through
-  `EngineFactories.routingFactory(directoryURL:)`, which reads the install's
-  manifest and returns the 7.0 variant where one ships, the 6.x factory
-  otherwise. The server's router uses the same table for the GPU path. The
+  `EngineFactories.routingFactory(directoryURL:)`, which resolves the install's
+  plugin from its manifest and refuses an install no plugin claims. The
+  server's router uses the same resolution for the GPU path. The
   dense CPU path is a second facade: `CPUEngine` in `TinyTitanCPUEngine` owns
   the `CPUModelBackend` the server serves and hands out the same `Session`;
   `EngineFactories.routingCPUFactory(directoryURL:)` selects the per-width
@@ -169,6 +178,54 @@ above it: `TinyTitanLib` is a **product**, and the runtime is not — see
   through the CLI — keep covering the new path byte-for-byte.
 - **No hidden globals.** The caller owns the `MTLDevice`; the engine owns its
   buffers and caches; two engines in one process must work (§5).
+
+
+### Decision 2026-11-27 (TT-142): the legacy adapter left the product
+
+The supported matrix is Ornith 1.5 35B-A3B 4-bit and the two Inkling 2 Mini
+installs (Q4_K_XL GGUF and NVFP4), each served by its own TPP/1 plugin. The 6.x
+runtime (`sources/Engines/Legacy6xRuntime`) and `TinyTitanLegacyEngine` served
+only families outside it, so both were deleted rather than carried in the
+product: an embedder linking `TinyTitanLib` no longer pays for an engine no
+supported model uses, and `TinyTitanVariants` no longer names it. The dense
+Qwen 3.5 engine (`DenseGPU`, the six `Qwen35Dense*`) stays; whether the public
+`CPUEngine` facade over it remains a product promise is this plan's slice (b),
+not part of the adapter removal. See `docs/plan-engine-plugins.md` for the
+matrix and the deletion inventory.
+
+### Decision 2026-11-28 (TT-142 slice (b)): the CPU facade and the dense engines left
+
+**The library promise is retracted.** `TinyTitanCPUEngine` is removed from the
+product, and the dense engines it served (`sources/Engines/DenseGPU` and the six
+`Qwen35Dense{2B,4B,9B}{4,8}Bit` targets) are deleted rather than carried. The
+reason is the matrix, not the code: the shipped installs are Ornith 1.5 35B-A3B
+4-bit and the two Inkling 2 Mini installs, all GPU plugins, and no dense Qwen 3.5
+install is in it. A library facade for a model nobody can install is a promise
+without a subject — it would keep `CPUEngine`, the dense snapshot reader and a
+second generation path alive, tested and released for zero supported routes.
+The dense family returns as a TPP/1 plugin if anyone asks, with the facade
+question reopened at that point; it is not kept "just in case".
+
+**What an embedder loses.** The `CPUEngine` actor (and the `CPUModelBackend` it
+wrapped) is gone. Also gone are the surfaces that existed only to select it:
+`EngineFactories.routingCPUFactory`, `variantCPUEngine`, `DenseCPUVariantSelection`,
+`VariantCPUModelFamily`, `DenseCPUInstall`, `DenseSideEngineModel`, and the
+server's `--cpu` / `--no-cpu-resident` flags, `--engine cpu` in the CLI and
+launcher, the `@cpu`/`@gpu` catalog aliases, and the dense-snapshot probe in the
+catalog. The memory subsystem's optional side-engine hook stays as a port, but
+the server binds it to nothing: its only implementation was the dense CPU model.
+
+**What an embedder keeps.** `Engine`, `Session`, `EngineConfiguration`,
+`CachePrecision`, `ChatMessage`, `GenerationOptions`, the generation event and
+summary types, and `TinyTitanError` — unchanged. The product is now exactly
+`TinyTitanLib` + `TinyTitanVariants` (+ `TinyTitanCore` and
+`TinyTitanPluginAPI`), and every engine it can construct comes from a GPU
+plugin through `EngineFactories.routingFactory(directoryURL:)`. A source
+consumer that never called `CPUEngine` needs no code change.
+
+The product's target list in §3 and the decisions above describe the tree before
+this deletion; this decision supersedes their `TinyTitanCPUEngine` and dense
+entries. `docs/repository-layout.md` carries the current-state target list.
 
 ## 4. The API to freeze (v1 sketch)
 
@@ -473,9 +530,10 @@ the facade in P1.
    `tinytitan-kit` repository versions cleanly and cannot accidentally expose the
    app's gates; a product of this package keeps one release, one CI, one set of
    goldens. The plan above assumes the product-of-this-package route first.
-4. **Does the CPU engine need to be embeddable without Metal?** The dense CPU path
-   (`CPUQwen35`) runs without the GPU engine, so a CPU-only consumer is plausible;
-   it would need its own facade and its own tests.
+4. **Does the CPU engine need to be embeddable without Metal?** No — answered
+   2026-11-28 (TT-142 slice (b), above): no dense install is shipped, so the
+   CPU-only facade and the dense engines behind it were removed. A dense family
+   that returns as a plugin reopens this question.
 5. **Naming.** `TinyTitanLib` vs `TinyTitanEngine` vs reusing `TinyTitan` (which is
    taken by the current target).
 6. **What does "supported" mean for the first release?** Which parts of the

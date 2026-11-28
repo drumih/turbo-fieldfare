@@ -1,7 +1,8 @@
 """Synthetic installs: the launcher's choices, checkable with no model on disk.
 
-`tools/testdata/catalog-example.json` is the shipped catalog fixture — twelve
-rows, one per family and width, pointing at `/Users/example/TinyTitan/models/…`.
+`tools/testdata/catalog-example.json` is the shipped catalog fixture — the
+three supported installs, one row each, pointing at
+`/Users/example/TinyTitan/models/…`.
 That path is a claim about a machine that does not exist, and the launcher
 answers it: `tinytitan_catalog_keep_installed` drops every entry whose install
 directory is gone, so feeding the fixture straight to `TINYTITAN_CATALOG_JSON`
@@ -96,17 +97,6 @@ class SyntheticInstalls:
                 return row["id"]
         raise AssertionError(f"{CATALOG} lists no gpu-backed model")
 
-    def dense(self) -> str:
-        """A dense 4-bit id: the width the CPU engine serves as well as the GPU.
-
-        The concurrency tests need one model they can name to either engine, and
-        a dense row is the only kind that qualifies.
-        """
-        for row in self.rows:
-            if "dense" in row["family"] and row["quant"] == 4:
-                return row["id"]
-        raise AssertionError(f"{CATALOG} lists no dense 4-bit model")
-
     def env(self, **extra: str) -> dict[str, str]:
         """A complete environment that points the launcher at this tree.
 
@@ -166,14 +156,22 @@ class SyntheticInstallsTests(unittest.TestCase):
 
     def test_the_selectors_the_suites_ask_for_exist(self) -> None:
         # A suite that silently lost its row would test a different model than it
-        # says it does, so both selectors are pinned to the shipped fixture.
+        # says it does, so the selector is pinned to the shipped fixture.
         gpu = self.installs.first_gpu()
-        dense = self.installs.dense()
         self.assertIn(gpu, self.installs.ids)
-        self.assertIn(dense, self.installs.ids)
-        self.assertEqual(pathlib.Path(self.installs.path_of(dense)).name, "qwen3.5_2B_4Bit")
+        self.assertTrue(pathlib.Path(self.installs.path_of(gpu)).is_dir())
         with self.assertRaises(KeyError):
             self.installs.path_of("no-such-model")
+
+    def test_every_row_is_gpu_served(self) -> None:
+        # The CPU engine left with TT-142 slice (b), and this fixture used to
+        # synthesise a dense CPU row for the concurrency suite. A row naming
+        # another engine now has no backend behind it, so the fixture must not
+        # carry one.
+        self.assertEqual(len(self.installs.ids), 3)
+        for row in self.installs.rows:
+            self.assertEqual(row["backend"], "gpu")
+            self.assertNotIn("cpu", row.get("engines", "gpu").split(","))
 
 
 if __name__ == "__main__":

@@ -40,8 +40,8 @@ def default_model() -> str:
     """The file's own default id, without the `tinytitan/` prefix.
 
     Derived, not a literal: the id changes when the checked-in install recipe
-    changes (6.3's `qwen3.8-flash-next-8bitrest_4-Bit`), and a literal here
-    would fail every such change with a test that is not about the id.
+    changes, and a literal here would fail every such change with a test that is
+    not about the id.
     """
     return source()["model"].split("/", 1)[1]
 
@@ -143,7 +143,7 @@ class MergeTests(unittest.TestCase):
             '  "provider": {\n'
             '    "anthropic": {"options": {"apiKey": "x"}},\n'
             '    "tinytitan": {"name": "TinyTitan (local)", "options": {"baseURL": "old"},\n'
-            '      "models": {"qwen3.8-flash-next-mtp_4-Bit": {"limit": {"output": 65536}},\n'
+            '      "models": {"retired_4-Bit": {"limit": {"output": 65536}},\n'
             '                 "my-own_4-Bit": {"name": "mine"}}},\n'
             "  },\n"
             "}\n"
@@ -193,10 +193,10 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(block["options"]["baseURL"], "http://127.0.0.1:9090/v1")
         self.assertEqual(block["models"][default_model()]["limit"]["context"], 524288)
         self.file.unlink()
-        self.run_merge(model="katcoder-x_4-Bit")
+        self.run_merge(model="unlisted-x_4-Bit")
         data = json.loads(self.file.read_text())
-        self.assertEqual(data["model"], "tinytitan/katcoder-x_4-Bit")
-        entry = data["provider"]["tinytitan"]["models"]["katcoder-x_4-Bit"]
+        self.assertEqual(data["model"], "tinytitan/unlisted-x_4-Bit")
+        entry = data["provider"]["tinytitan"]["models"]["unlisted-x_4-Bit"]
         self.assertEqual(entry["limit"], {"context": 262144, "output": 32768})
         self.assertNotIn("variants", entry)
 
@@ -229,6 +229,69 @@ def configure_opencode_source() -> str:
     if match is None:
         raise AssertionError("configure_opencode() not found in the launcher")
     return match.group(0)
+
+
+class MergeArgumentValidationTests(unittest.TestCase):
+    """The merge writes the client's own token limit, so its counts are checked.
+
+    `--context` lands verbatim in `limit.context` (OpenCode) and `max_tokens`
+    (Zed). A 0 or negative value is not a small context -- the client is offered
+    a model it cannot use -- and an empty `--model` writes a nameless entry.
+    Both were accepted and written before this check (AUD-0105).
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = pathlib.Path(self.tmp.name) / "opencode.jsonc"
+
+    def run_merge(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return merge(
+            "opencode",
+            "--file",
+            str(self.file),
+            "--source",
+            str(SOURCE),
+            "--model",
+            default_model(),
+            "--base-url",
+            URL,
+            *extra,
+        )
+
+    def test_a_zero_context_is_refused_before_the_file_is_written(self) -> None:
+        run = self.run_merge("--context", "0")
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn("--context", run.stderr)
+        self.assertFalse(self.file.exists(), "the refused run wrote a config")
+
+    def test_a_negative_context_is_refused(self) -> None:
+        run = self.run_merge("--context", "-4096")
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn("--context", run.stderr)
+
+    def test_an_empty_model_is_refused(self) -> None:
+        run = merge(
+            "opencode",
+            "--file",
+            str(self.file),
+            "--source",
+            str(SOURCE),
+            "--model",
+            "",
+            "--base-url",
+            URL,
+        )
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertIn("--model", run.stderr)
+        self.assertFalse(self.file.exists(), "the refused run wrote a config")
+
+    def test_a_positive_context_reaches_the_file(self) -> None:
+        run = self.run_merge("--context", "8192")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        document = json.loads(self.file.read_text(encoding="utf-8"))
+        model = document["provider"]["tinytitan"]["models"][default_model()]
+        self.assertEqual(model["limit"]["context"], 8192)
 
 
 class LauncherConfigureTests(unittest.TestCase):

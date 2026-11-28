@@ -43,6 +43,11 @@ void tinytitan_int8_affine_gemv(const uint8_t *weights,
                             size_t rows,
                             size_t n,
                             float *out) {
+    // Whole 64-element groups only; a narrower width would mis-address every
+    // row after the first (see the 4-bit kernel and AUD-0078).
+    if (n == 0 || n % TINYTITAN_GROUP_SIZE != 0) {
+        return;
+    }
     const size_t groups = n / TINYTITAN_GROUP_SIZE;
 
 #if defined(__ARM_NEON)
@@ -111,8 +116,9 @@ void tinytitan_int8_affine_gemv(const uint8_t *weights,
             // 4-bit kernel's: there every lane chains all sixteen of its
             // products into one accumulator. Same products, different
             // association, so the two widths disagree in the last bit on most
-            // rows -- measured in Int8AffineGEMVTests, and asserted nowhere as
-            // an equality. What the widths share is the *factoring* below.
+            // rows -- measured when the Swift wrapper's tests existed, and
+            // asserted nowhere as an equality. What the widths share is the
+            // *factoring* below.
             const float32x4_t dot = vaddq_f32(vaddq_f32(d0, d1), vaddq_f32(d2, d3));
             const float xsum = have_xsum ? group_xsum[g] : vaddvq_f32(xs);
             acc += tinytitan_bf16_8(s_row[g]) * vaddvq_f32(dot)

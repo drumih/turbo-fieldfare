@@ -4,25 +4,14 @@
 # pass". Phase 2 of the production audit needs this before RealForwardRunner
 # is decomposed.
 #
-#   tools/golden-baseline.sh [target ...]     # default: ornith-8
+#   tools/golden-baseline.sh [target ...]     # default: ornith-4
 #   tools/golden-baseline.sh --check [...]    # compare against the stored file
 #   tools/golden-baseline.sh --server [...]   # CLI and server must agree
-#   tools/golden-baseline.sh --engine cpu ... # capture/compare the CPU path
-#                                             # (file suffix `-cpu`; dense only)
 #
-# Targets: ornith-4, ornith-8, ornith122-4, ornith122-8,
-# qwen36-4, qwen36-8, qwen38-4, qwen38-8, agentworld-4, agentworld-8,
-# katcoder-4, katcoder-8, k2-4, k2-8, and the dense qwen35-{2b,4b,9b}-{4,8}.
-# The katcoder and qwen35 targets are declared whether
-# or not their install is present: a target is inert until the directory is
-# there, and release.sh demands the baseline as soon as it is.
-# Bare 4 and 8 still mean
-# Ornith, because the stored baselines are named for it.
-#
-# Qwen3.8-Flash-Next is the broader gate: it is the only family exercising
-# hyper-connections, the PLE block and the QSA indexer, and at 8-bit it is the
-# only one exercising the affine GEMV path through them. Ornith reaches none
-# of that, so an Ornith-only baseline can pass while those kernels are wrong.
+# Targets: ornith-4, inkling2-gguf-q4 and inkling2-nvfp4 — the shipped matrix
+# (TT-142). A target is inert until its install is present, and release.sh
+# demands the baseline as soon as it is. Bare `4` still means Ornith 1.5
+# 35B-A3B 4-bit, because the stored baseline is named for it.
 #
 # Determinism comes from greedy decoding: --temperature 0 with a fixed seed and
 # a fixed prompt. Greedy means the sampler never draws, so the only inputs are
@@ -51,9 +40,6 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CLI="$ROOT/.build/release/TinyTitanCLI"
-# K2-Horizon has no CLI path: its baseline drives the GPU probe instead, which
-# is the same graph the server serves. One bench binary, one baseline format.
-BENCH="$ROOT/.build/release/TinyTitanBench"
 # shellcheck source=model-guard.sh
 . "$SCRIPT_DIR/model-guard.sh"
 SERVER="$ROOT/.build/release/TinyTitanServer"
@@ -62,13 +48,28 @@ LAUNCHER="$ROOT/tools/server_launcher.sh"
 # The launcher resolves a model key or the catalog id the server advertises
 # (`<modelID>_<bits>-Bit`), not a directory, so read the id the install itself
 # declares. python3 is already a dependency of this script.
+# The catalog id a server request names, resolved from the server's own catalog
+# rather than guessed from the manifest.
+#
+# This used to print `<modelID>_<bits>-Bit`, which is the legacy install
+# convention and is right for every family the 6.x runtime owns. A plugin
+# declares its own id (Inkling 2 Q4 is `inkling-2-mini-gguf-q4`, no width
+# suffix), so the guess produced a name no front end accepts and the `--server`
+# leg died on "unknown model" before it could compare anything. The catalog is
+# the same source `/v1/models` answers from, so matching the install by path is
+# the question this gate actually means to ask. `--catalog` reads manifests and
+# loads nothing.
 catalog_id_for() {
-  python3 - "$1" <<'PY'
-import json, pathlib, sys
-manifest = pathlib.Path(sys.argv[1]) / "manifest.json"
-data = json.loads(manifest.read_text())
-bits = data["quant"]["routedExpert"]["weightBits"]
-print(f'{data["modelID"]}_{bits}-Bit')
+  local model="$1" catalog
+  catalog="$("$SERVER" --catalog --models-dir "$ROOT/models" 2>/dev/null)" || return 1
+  python3 - "$model" "$catalog" <<'PY'
+import json, os, sys
+want = os.path.realpath(sys.argv[1])
+for entry in json.loads(sys.argv[2])["models"]:
+    if os.path.realpath(entry["path"]) == want:
+        print(entry["id"])
+        raise SystemExit(0)
+raise SystemExit(1)
 PY
 }
 OUT_DIR="${OUT_DIR:-$ROOT/benchmark/golden}"
@@ -166,20 +167,15 @@ export TINYTITAN_PREFILL_ANE=off
 
 mode=capture
 server_mode=0
-engine=""
 targets=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --check)  mode=check; shift ;;
     --server) server_mode=1; shift ;;
-    --engine)
-      engine="${2:-}"
-      case "$engine" in cpu|gpu) ;; *) echo "unknown --engine: $engine (cpu|gpu)" >&2; exit 2 ;; esac
-      shift 2 ;;
     *)        targets+=("$1"); shift ;;
   esac
 done
-[ ${#targets[@]} -eq 0 ] && targets=(ornith-8)
+[ ${#targets[@]} -eq 0 ] && targets=(ornith-4)
 
 if [ ! -x "$CLI" ]; then
   echo "missing $CLI — run: swift build -c release" >&2
@@ -365,41 +361,11 @@ PY
 }
 
 for t in "${targets[@]+"${targets[@]}"}"; do
-  kind=cli
   case "$t" in
     4|ornith-4) dir="ornith-1.5_35B_A3B_4Bit"; file="ornith-1.5-35b-a3b-4bit.txt"; q=4 ;;
-    8|ornith-8) dir="ornith-1.5_35B_A3B_8Bit"; file="ornith-1.5-35b-a3b-8bit.txt"; q=8 ;;
-    # Ornith 1.5 122B: the wider member of the same family, so it exercises the
-    # same graph at hidden 3072 and 48 layers. Declared before its install is on
-    # every machine, like the other targets: inert where the directory is
-    # missing, demanded by release.sh the moment it is there.
-    ornith122-4) dir="ornith-1.5_122B_4Bit"; file="ornith-1.5-122b-4bit.txt"; q=4 ;;
-    ornith122-8) dir="ornith-1.5_122B_8Bit"; file="ornith-1.5-122b-8bit.txt"; q=8 ;;
-    qwen38-4)   dir="qwen3.8-flash-next_125B_A6B_4Bit"
-                file="qwen3.8-flash-next-125b-a6b-4bit.txt"; q=4 ;;
-    qwen38-8)   dir="qwen3.8-flash-next_125B_A6B_8Bit"
-                file="qwen3.8-flash-next-125b-a6b-8bit.txt"; q=8 ;;
-    qwen36-4) dir="qwen3.6_35B_A3B_4Bit"; file="qwen3.6-35b-a3b-4bit.txt"; q=4 ;;
-    qwen36-8) dir="qwen3.6_35B_A3B_8Bit"; file="qwen3.6-35b-a3b-8bit.txt"; q=8 ;;
-    agentworld-4) dir="qwen-agentworld_35B_A3B_4Bit"; file="qwen-agentworld-35b-a3b-4bit.txt"; q=4 ;;
-    agentworld-8) dir="qwen-agentworld_35B_A3B_8Bit"; file="qwen-agentworld-35b-a3b-8bit.txt"; q=8 ;;
-    katcoder-4) dir="kat-coder-v2.5_35B_A3B_4Bit"; file="kat-coder-v2.5-35b-a3b-4bit.txt"; q=4 ;;
-    katcoder-8) dir="kat-coder-v2.5_35B_A3B_8Bit"; file="kat-coder-v2.5-35b-a3b-8bit.txt"; q=8 ;;
-    # The dense Qwen 3.5 models, which had no baseline at all. They are the one
-    # shape that runs on either engine, so this drives the default engine (GPU);
-    # the CPU-versus-GPU equivalence is a separate opt-in test.
-    qwen35-2b-4) dir="qwen3.5_2B_4Bit"; file="qwen3.5-2b-4bit.txt"; q=4 ;;
-    qwen35-2b-8) dir="qwen3.5_2B_8Bit"; file="qwen3.5-2b-8bit.txt"; q=8 ;;
-    qwen35-4b-4) dir="qwen3.5_4B_4Bit"; file="qwen3.5-4b-4bit.txt"; q=4 ;;
-    qwen35-4b-8) dir="qwen3.5_4B_8Bit"; file="qwen3.5-4b-8bit.txt"; q=8 ;;
-    qwen35-9b-4) dir="qwen3.5_9B_4Bit"; file="qwen3.5-9b-4bit.txt"; q=4 ;;
     inkling-q4-k-xl-unsloth|inkling2-q4|inkling2-gguf-q4) dir="inkling-2-mini_GGUF-Q4"; file="inkling-2-mini-gguf-q4.txt"; q=4 ;;
     inkling2mini|inkling2-nvfp4) dir="inkling-2-mini_NVFP4"; file="inkling-2-mini-nvfp4.txt"; q=4 ;;
-    qwen35-9b-8) dir="qwen3.5_9B_8Bit"; file="qwen3.5-9b-8bit.txt"; q=8 ;;
-    # K2-Horizon installs, driven by the probe: `TinyTitanBench k2gpu`.
-    k2-4) dir="k2-horizon-4bit.ssdai"; file="k2-horizon-4bit.txt"; q=4; kind=k2 ;;
-    k2-8) dir="k2-horizon-8bit.ssdai"; file="k2-horizon-8bit.txt"; q=8; kind=k2 ;;
-    *) echo "unknown target: $t (ornith-4, ornith-8, ornith122-4, ornith122-8, qwen36-4, qwen36-8, qwen38-4, qwen38-8, agentworld-4, agentworld-8, katcoder-4, katcoder-8, qwen35-2b-4, qwen35-2b-8, qwen35-4b-4, qwen35-4b-8, qwen35-9b-4, qwen35-9b-8, inkling2-gguf-q4, inkling2-nvfp4, k2-4, k2-8)" >&2
+    *) echo "unknown target: $t (ornith-4, inkling2-gguf-q4, inkling2-nvfp4)" >&2
        status=1; continue ;;
   esac
   model="$ROOT/models/$dir"
@@ -408,47 +374,10 @@ for t in "${targets[@]+"${targets[@]}"}"; do
     status=1
     continue
   fi
-  if [ "$engine" = cpu ]; then file="${file%.txt}-cpu.txt"; fi
   file="$OUT_DIR/$file"
   work="$(mktemp "$ROOT/.build/golden-baseline.XXXXXX")"
 
   echo "== $t =="
-
-  if [ "$kind" = "k2" ]; then
-    # The bench owns capture and comparison for this family
-    # (`TINYTITAN_K2_GOLDEN`), so the body format is the token ids it prints
-    # rather than CLI text. --server has no K2 twin: there is no CLI leg.
-    if [ "$server_mode" = 1 ]; then
-      echo "  server: not applicable — K2 has no CLI leg to compare against"
-      status=1
-    elif [ ! -x "$BENCH" ]; then
-      echo "  FAILED: missing $BENCH — run: swift build -c release"
-      status=1
-    elif [ "$mode" = check ] && [ ! -f "$file" ]; then
-      echo "  no baseline at ${file#$ROOT/}; run without --check first"
-      status=1
-    else
-      if [ "$mode" = capture ]; then
-        TINYTITAN_K2_GOLDEN="$file" TINYTITAN_K2_GOLDEN_UPDATE=1 \
-          "$BENCH" k2gpu "$model" "$PROMPT" "$MAX_NEW" \
-          > "$work" 2>"$work.err"
-      else
-        TINYTITAN_K2_GOLDEN="$file" \
-          "$BENCH" k2gpu "$model" "$PROMPT" "$MAX_NEW" \
-          > "$work" 2>"$work.err"
-      fi
-      rc=$?
-      if [ $rc -ne 0 ]; then
-        echo "  FAILED (exit $rc)"
-        sed 's/^/  /' "$work.err" | head -10
-        status=1
-      else
-        grep -E '^(tokens|output|golden): ' "$work" | sed 's/^/  /'
-      fi
-    fi
-    rm -f "$work" "$work.err"
-    continue
-  fi
 
   if [ "$server_mode" = 1 ]; then
     server_check "$model" "$t" || status=1
@@ -458,11 +387,8 @@ for t in "${targets[@]+"${targets[@]}"}"; do
 
   # --quiet keeps the timing footer out of the compared text; only the
   # generated tokens are the contract. Timings vary run to run by design.
-  engine_args=()
-  [ -n "$engine" ] && engine_args=(--engine "$engine")
   "$CLI" --model "$model" --prompt "$PROMPT" --max-new "$MAX_NEW" \
-         --temperature 0 --seed "$SEED" --quiet \
-         "${engine_args[@]+"${engine_args[@]}"}" > "$work" 2>"$work.err"
+         --temperature 0 --seed "$SEED" --quiet > "$work" 2>"$work.err"
   rc=$?
   if [ $rc -ne 0 ]; then
     echo "  FAILED (exit $rc)"; sed 's/^/  /' "$work.err" | head -20
@@ -491,7 +417,7 @@ for t in "${targets[@]+"${targets[@]}"}"; do
       echo "# max-new:     $MAX_NEW"
       echo "# temperature: 0 (greedy)"
       echo "# seed:        $SEED"
-      echo "# target:      $t (${q}-bit${engine:+, $engine})"
+      echo "# target:      $t (${q}-bit)"
       echo "# captured-on: $(sysctl -n hw.model), $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion)"
       echo "# commit:      $(git -C "$ROOT" rev-parse --short HEAD)"
       echo "---"

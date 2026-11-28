@@ -1,5 +1,14 @@
 # Plan: K2-Horizon-MoVA-36B-A4B
 
+> **Withdrawn 2026-11-27 — K2 is not in the shipped matrix; support returns
+> only on a user request (GitHub issue).** K2-Horizon-MoVA-36B-A4B was
+> install-only: no serving graph existed, and "install-only is not a shipped
+> engine path" (7.0 spec §8). The owner decision (TT-086) removed the family,
+> its probe graph, its server/CLI/bench routes, its tools and its tests; this
+> document is kept as the design record. `ChatDialect`, the optional
+> manifest/arch extension fields and the shared probe kernels remain, because
+> other families use them.
+
 Status: **the graph runs and the server serves it, from a catalogue entry
 too; the runner and the CLI do not.** Both installs load and validate, `K2GraphProbe` executes the real 36B on
 Metal (dense layers plus the sparse MoVA layers, streamed routed experts,
@@ -460,6 +469,16 @@ only tensors that would have failed are the 100-wide router biases, which the
 plan keeps at bf16. The install TinyTitanRepack writes afterwards is a second
 copy, so the peak disk for the 8-bit path is the source download plus ~40 GB
 of snapshot plus ~40 GB of install.
+
+The converter does not stage the checkpoint. A source shard leaves `--work` at
+the output flush that passes it (`release_durable_sources`), so what sits beside
+the snapshot is the last flush interval -- 1 GB of output, about two or three of
+the 1.56 GB source shards at 4-bit and one or two at 8-bit -- plus the shard
+being converted. A kill before the first flush resumes by converting the sources
+already on disk, without fetching them again. A kill after a flush does not
+resume: a non-empty snapshot directory is still refused (this converter adopts
+no partial snapshot), so recovering without a re-fetch means keeping `--work`
+and removing the partial directory.
 
 ## Runtime path and benchmark
 

@@ -6,18 +6,16 @@ to `benchmark/internal-speeds/<label>.json`, so the next release can be diffed
 against this one and a speed regression is caught before it ships:
 
   GPU   fused QKV GEMV, routed MoE and GDN in-projection bandwidth (GB/s)
-  CPU   int8 affine GEMV bandwidth (GB/s) at every thread width
   model prefill tok/s, decode tok/s, TTFT, total seconds, and the effective
         decode bandwidth (weight bytes / decode seconds)
   ANE   prefill tok/s when the model ships an ANE sidecar; recorded as not
-        applicable with the reason otherwise (the sidecar exporter is
-        qwen36-only, so a dense install cannot have one)
+        applicable with the reason otherwise
   text  the response, its SHA-256, and a small quality proxy: length, keyword
         coverage and trigram repetition
 
 Usage:
   tools/internal-speeds.py --record [--label v5.6]
-      [--model models/qwen3.5_4B_4Bit] [--max-new 256]
+      [--model models/ornith-1.5_35B_A3B_4Bit] [--max-new 256]
       [--baseline benchmark/internal-speeds/<previous>.json]
   tools/internal-speeds.py --compare <baseline.json> <candidate.json>
       [--threshold 10]
@@ -27,10 +25,12 @@ comparison, and exits non-zero when a performance metric regressed by more than
 the threshold. That is the release gate; see docs/release-process.md.
 
 Records are per (model, prompt): with no `--baseline`, the comparison picks the
-newest previous record **for the same model and prompt**, because a 125B MoE's
-decode rate is not a baseline for the 4B's. Different models are recorded side
-by side — the ANE prefill number only exists for a qwen36 install with a
-sidecar — and are never compared against one another.
+newest previous record **for the same model and prompt**, because one model's
+decode rate is not a baseline for another's. Different models are recorded side
+by side — the ANE prefill number only exists for an install with a sidecar —
+and are never compared against one another. The default model is the shipped
+Ornith 1.5 35B-A3B 4-bit install, which is what the release runbook records
+when it names no `--model`.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ BENCH = ROOT / ".build/release/TinyTitanBench"
 CLI = ROOT / ".build/release/TinyTitanCLI"
 RESULTS = ROOT / "benchmark/internal-speeds"
 
-DEFAULT_MODEL = "models/qwen3.5_4B_4Bit"
+DEFAULT_MODEL = "models/ornith-1.5_35B_A3B_4Bit"
 DEFAULT_PROMPT = "difference swift vs c++ in detail"
 DEFAULT_MAX_NEW = 256
 DEFAULT_THRESHOLD = 10.0
@@ -77,7 +77,6 @@ FOOTER = re.compile(
 )
 ACHIEVED = re.compile(r"achieved=([\d.]+) GB/s")
 BYTES_PER_LAUNCH = re.compile(r"bytes/launch=(\d+)")
-CPU_ROW = re.compile(r"^\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*$")
 
 # The prompt asks for a comparison, so a healthy answer names the languages and
 # the axes they differ on. Coverage is a proxy, not a grade: it moves when the
@@ -103,7 +102,6 @@ PERF_METRICS = {
     "gpu.qkv_gemv_gbps": "higher",
     "gpu.routed_moe_gbps": "higher",
     "gpu.gdn_inproj_gbps": "higher",
-    "cpu.best_gbps": "higher",
     "generation.prefill_tokens_per_second": "higher",
     "generation.decode_tokens_per_second": "higher",
     "generation.effective_decode_gbps": "higher",
@@ -232,28 +230,6 @@ def measure_kernel(kernel: str, iterations: int) -> dict:
     if launch:
         record["bytes_per_launch"] = int(launch.group(1))
     return record
-
-
-def measure_cpu_gemv(iterations: int) -> dict:
-    code, out, err = run([str(BENCH), "cpugemv", str(iterations)], timeout=600)
-    if code != 0:
-        return {"error": f"cpugemv: exit {code}", "output": (out + err)[-400:]}
-    rows = []
-    for line in out.splitlines():
-        match = CPU_ROW.match(line)
-        if match:
-            rows.append(
-                {
-                    "threads": int(match.group(1)),
-                    "ms_per_pass": float(match.group(2)),
-                    "gbps": float(match.group(3)),
-                    "tok_per_second_2b_8bit": float(match.group(4)),
-                }
-            )
-    if not rows:
-        return {"error": "cpugemv: no table rows parsed", "output": out[-400:]}
-    best = max(rows, key=lambda row: row["gbps"])
-    return {"best_gbps": best["gbps"], "best_threads": best["threads"], "rows": rows}
 
 
 def parse_footer(stderr: str) -> dict | None:
@@ -396,9 +372,6 @@ def measure(
     gpu["routed_moe_gbps"] = gpu["routed_moe"].get("gbps")
     gpu["gdn_inproj_gbps"] = gpu["gdn_inproj"].get("gbps")
 
-    print("measuring CPU GEMV...", flush=True)
-    cpu = measure_cpu_gemv(iterations)
-
     print(f"measuring generation on {model} ...", flush=True)
     generation = measure_generation(model, prompt, max_new, ram_budget=ram_budget)
 
@@ -464,7 +437,6 @@ def measure(
             "ram_budget": ram_budget,
         },
         "gpu": gpu,
-        "cpu": cpu,
         "generation": generation,
         "ane": ane,
         "quality": quality(generation),
@@ -542,8 +514,8 @@ def default_label(describe: str, model: str) -> str:
     mandatory one.
 
     Two models recorded at the same commit must not resolve to one file — the
-    4B's record is the release gate's baseline and must not be overwritten by an
-    extra model's.
+    default model's record is the release gate's baseline and must not be
+    overwritten by an extra model's.
     """
     if model == DEFAULT_MODEL:
         return describe
@@ -620,8 +592,7 @@ def main() -> int:
     print(
         f"  gpu qkv {record['gpu']['qkv_gemv_gbps']} GB/s, "
         f"moe {record['gpu']['routed_moe_gbps']} GB/s, "
-        f"gdn {record['gpu']['gdn_inproj_gbps']} GB/s; "
-        f"cpu best {record['cpu'].get('best_gbps')} GB/s"
+        f"gdn {record['gpu']['gdn_inproj_gbps']} GB/s"
     )
     print(
         f"  quality coverage {record['quality']['keyword_coverage']:.2f}, "

@@ -12,21 +12,17 @@
 #
 #   <client>   server (default), or one of the coding clients:
 #              codex, claude, qwen, opencode, zed
-#   <model>    an install key (ornith|ornith122|qwen36|agentworld|katcoder|qwen38, or
-#              qwen35-2b|qwen35-4b|qwen35-9b) optionally followed by 4|8, or a
-#              catalog id such as ornith-1.5-35b-a3b_8-Bit, which names its own
-#              width. The installer's key spellings work here too (ornith15,
-#              ornith15-8bit, qwen38flash, qwen38-8bit, ...): both scripts
-#              accept the same keys, from tools/tinytitan_models.sh. A model
-#              that is not on disk is offered for download and
-#              conversion at that point (see --install). The three qwen35-* keys
-#              are the dense Qwen 3.5 models (2B, 4B, 9B): both engines implement
-#              their family (`qwen3_5_dense`), so they are the one install shape
-#              whose engine is a real choice -- GPU by default, CPU on request.
+#   <model>    an install key (ornith, inkling-q4-k-xl-unsloth, inkling2mini)
+#              optionally followed by a width (4; every shipped row is 4-bit), or
+#              a catalog id such as ornith-1.5-35b-a3b_4-Bit, which names its own
+#              width. The installer's key spelling works here too (ornith15):
+#              both scripts accept the same keys, from tools/tinytitan_models.sh.
+#              A model that is not on disk is offered for download and
+#              installation at that point (see --install).
 #   <thinking> off, on, or any level the chosen model lists
-#              (minimal, low, medium, high, xhigh, max). The dense Qwen 3.5
-#              models define the binary thinking switch, so their levels are
-#              exactly off|on -- off for a direct answer, on to reason first.
+#              (minimal, low, medium, high, xhigh, max). Ornith defines the
+#              binary thinking switch, so its levels are exactly off|on -- off
+#              for a direct answer, on to reason first.
 #   <ram>      resident-memory target for the server in GB: any whole number
 #              from 4 up (the interactive question offers 4, 6, 8, 10, 12, 14
 #              or 16, a Custom value, or its default of half this Mac's physical
@@ -37,8 +33,7 @@
 #              explicit target; an unattended run passes nothing and the
 #              install's own measured profile applies, which the runtime holds to
 #              a third of physical memory (a third of the cache plus the resident
-#              weights is what the process then holds). The CPU engine has no
-#              expert cache, so it does not ask and the flag does not apply there.
+#              weights is what the process then holds).
 #
 # Flags (override the positional form, and work in any order):
 #
@@ -46,14 +41,7 @@
 #              (the list is filled from TINYTITAN_CLIENTS in tools/tinytitan_models.sh,
 #              which the coder benchmark reads too)
 #   --model <m>     model key or catalog id
-#   --bits <4|8>    quantization for a model key
-#   --engine <cpu|gpu>  which engine serves the model. Almost every install
-#              declares exactly one -- a MoE family is GPU-only, a snapshot is
-#              CPU-only -- and asking for the other is refused with the reason.
-#              The dense Qwen 3.5 models (2B/4B/9B) are the exception: both
-#              engines implement their family, so the engine is a real choice,
-#              asked interactively and named by an `@cpu`/`@gpu` suffix on the
-#              model id a request uses.
+#   --bits <4|8>    quantization for a model key (every shipped row is 4-bit)
 #   --mode <fast|full>       fast strips CLI boilerplate; full keeps tools
 #   --answers <default|concise>
 #   --thinking <level>
@@ -62,8 +50,8 @@
 #              and 16, a Custom value, or its default of half this Mac's memory,
 #              and the benchmark harnesses pass others (9, for instance). The
 #              expert cache gets what is left after the resident weights and the
-#              runtime. 4 GB is the floor (the weights plus a minimum cache are
-#              ~4.7 GB on the 125B install); over 50% of this Mac's physical
+#              runtime. 4 GB is the floor (the resident weights plus a minimum
+#              cache are always more than that); over 50% of this Mac's physical
 #              memory is warned about, not refused
 #   --context <rung|native|max> a native rung: 4096, 8192, 16384, 32768,
 #              65536, 131072 or 262144 (native and max are both 262144), or
@@ -85,8 +73,7 @@
 #              The prompt cache is off above 1, so follow-up turns re-read their
 #              whole prompt. The launcher asks, and warns in red, because this is
 #              the setting a person turns on once and then wonders why the Mac is
-#              swapping. GPU models only: the CPU engine runs one generation at a
-#              time whatever it is told.
+#              swapping.
 #   --memory        enable persistent agent memory for this project
 #   --install       download and convert a model that is not on disk yet without
 #              asking. The interactive menu lists the supported models this
@@ -131,16 +118,13 @@
 # --ram is a **process target**, not a cache size: the runtime subtracts the
 # resident weights and a measured runtime reserve and gives the routed-expert
 # cache what is left, stepping down the slot ladder so the server stays under
-# the number. On a Qwen3.8 4-bit install the floor is about 3.7 GB, so --ram 4
-# lands at the 8-slot minimum (~4.7 GB) and anything below 4 is refused. Past 50% of physical
+# the number. The argument's floor is 4 GB and anything below it is refused; it
+# is the smallest target this script will pass on, not a promise that 4 GB fits
+# a 19.5 GB install. Past 50% of physical
 # memory the server starts competing with the rest of the machine -- the cache
 # is wired and cannot be paged out -- so this launcher warns above that line and
 # passes the size on as asked; the runtime separately holds the *profile's* own
 # cache value to a third of physical memory on the default (no-flag) path.
-# CPU models take none of the pinned flags: that backend has no prompt cache, no
-# quantized KV and no expert cache, so --kv, --context, --yarn and --ram are
-# reported as not applying rather than passed or dropped in silence.
-#
 # Overrides: TINYTITAN_PORT, TINYTITAN_THINKING_MODE, TINYTITAN_CATALOG_JSON,
 # TINYTITAN_PHYSICAL_RAM_BYTES (the RAM-ceiling test seam), TINYTITAN_MODELS_DIR (the
 # installs directory, models/ by default), TINYTITAN_LAUNCHER_DRY_RUN=1, and the
@@ -201,7 +185,7 @@ if [[ "$DRY_RUN" == "1" || ! -t 0 ]]; then INTERACTIVE=0; fi
 if [[ "${TINYTITAN_LAUNCHER_ASSUME_TTY:-0}" == "1" ]]; then INTERACTIVE=1; fi
 
 CLIENT=""; MODE=""; MODEL_ARG=""; BITS=""; ANSWERS=""; THINKING_ARG=""
-RAM_ARG=""; CONTEXT_ARG=""; KV_ARG=""; YARN=0; PORT_ARG=""; MEMORY=0; ENGINE_ARG=""
+RAM_ARG=""; CONTEXT_ARG=""; KV_ARG=""; YARN=0; PORT_ARG=""; MEMORY=0
 CACHE_ARG=""; MTP_MODEL_ARG=""; MTP_MEMORY_ARG=""; CONCURRENCY_ARG=""
 PROMPT_CACHE_DISK_ARG=""; PROMPT_CACHE_DISK_MIB_ARG=""; PROMPT_CACHE_DISK_OFF=0
 CALIBRATION_PROFILE=""
@@ -243,7 +227,6 @@ while [[ $# -gt 0 ]]; do
     --client)   CLIENT="${2:?--client needs a value}"; shift 2 ;;
     --model)    MODEL_ARG="${2:?--model needs a value}"; shift 2 ;;
     --bits)     BITS="${2:?--bits needs 4 or 8}"; shift 2 ;;
-    --engine)   ENGINE_ARG="${2:?--engine needs cpu or gpu}"; shift 2 ;;
     --mode)     MODE="${2:?--mode needs fast or full}"; shift 2 ;;
     --answers)  ANSWERS="${2:?--answers needs default or concise}"; shift 2 ;;
     --thinking) THINKING_ARG="${2:?--thinking needs a level}"; shift 2 ;;
@@ -386,7 +369,7 @@ for value in "${positional[@]:$pos}"; do
     # dropping a positional `2` is how a person ends up running the model
     # default while believing they set a limit.
     if [[ "$value" =~ ^[0-9]+[Gg]?$ ]]; then
-      echo "unknown RAM target: $value (minimum 4 GB; the weights plus a minimum expert cache are ~4.7 GB on a 125B install, so a smaller target cannot be honoured)" >&2
+      echo "unknown RAM target: $value (minimum 4 GB; the resident weights plus a minimum expert cache are always more than that, so a smaller target cannot be honoured)" >&2
       exit 2
     fi
   fi
@@ -494,8 +477,8 @@ fi
 # nothing here has to draw progress -- it only has to say what is about to
 # happen.
 #
-# <key> is an install_models.sh target (katcoder-8bit), <label> what to call it
-# in the question, <bits> 4 or 8. Returns 0 once it is on disk.
+# <key> is an install_models.sh target (ornith15), <label> what to call it in
+# the question, <bits> 4 or 8. Returns 0 once it is on disk.
 install_model_key() {
   local key="$1" label="$2" bits="$3" gb="" reply=""
   gb="$(tinytitan_install_size_gb "$key" || true)"
@@ -533,7 +516,7 @@ install_model_key() {
   fi
   say ""
   say "Installing $key. The download and the conversion each report a percentage;"
-  say "this takes a while (hours for a 125B model, minutes on a fast line)."
+  say "this takes a while (the 35B-A3B is about 70 GB to fetch)."
   if ! "$SCRIPT_DIR/install_models.sh" "$key"; then
     echo "ERROR: installing $key failed; the model is still not on disk." >&2
     return 1
@@ -590,26 +573,13 @@ fi
 
 if [[ -z "$MODEL_ARG" ]]; then
   count=${#TINYTITAN_CAT_ID[@]}
-  default_idx="$(tinytitan_catalog_find_dir ornith-1.5_35B_A3B_8Bit)" || default_idx=0
+  default_idx="$(tinytitan_catalog_find_dir ornith-1.5_35B_A3B_4Bit)" || default_idx=0
   echo ""
   if (( dynamic )); then
     echo "Which model? (loaded first; every other one stays available by name)"
   else
     echo "Which model?"
   fi
-  # An install both engines can serve says so: `GPU+CPU`. One is the default
-  # and the other is a choice the next question offers.
-  engine_column() {
-    local list="$1"
-    if [[ "$list" == *,* ]]; then
-      # `tr` rather than `${list^^}`: the uppercase expansion is bash 4+, and
-      # /bin/bash is 3.2 on a factory Mac ("bad substitution", at runtime, in the
-      # middle of the model menu).
-      printf '%s' "$list" | tr '[:lower:]' '[:upper:]' | tr ',' '+'
-    else
-      [[ "$list" == cpu ]] && echo CPU || echo GPU
-    fi
-  }
   # Engine and thinking levels are the two things a person is choosing between
   # here, so both are in the list rather than discovered after the fact.
   printf "  %-3s %-28s %-6s %-4s %8s  %-22s %-24s %s\n" \
@@ -621,7 +591,7 @@ if [[ -z "$MODEL_ARG" ]]; then
     if (( i == default_idx )); then note="  (default)"; fi
     printf "  %2d) %-28s %s-bit  %-4s %8s  %-22s %-24s%s\n" "$((i + 1))" \
       "${TINYTITAN_CAT_NAME[$i]}" "${TINYTITAN_CAT_QUANT[$i]}" \
-      "$( engine_column "${TINYTITAN_CAT_ENGINES[$i]:-${TINYTITAN_CAT_BACKEND[$i]}}" )" \
+      GPU \
       "$size" "${TINYTITAN_CAT_ID[$i]}" "${TINYTITAN_CAT_THINKING[$i]//,/, }" "$note"
   done
   # What this checkout supports but does not have, as rows rather than a note:
@@ -647,7 +617,7 @@ if [[ -z "$MODEL_ARG" ]]; then
     [[ -n "$m_gb" ]] && size="$m_gb GB"
     printf "  %2d) %-28s %s-bit  %-4s %8s  %-22s %-24s%s\n" "$((first_missing + i))" \
       "$m_label" "$m_bits" \
-      "$( engine_column "${TINYTITAN_MODEL_ENGINES:-${TINYTITAN_MODEL_FAMILY:-}}" )" \
+      GPU \
       "$size" "not installed" "${TINYTITAN_MODEL_THINKING//,/, }" "  fetches it first"
   done
   if (( missing_count > 0 )); then
@@ -659,9 +629,9 @@ if [[ -z "$MODEL_ARG" ]]; then
   read -r pick || exit 1
   pick="${pick:-$((default_idx + 1))}"
   # Both reads are forced to decimal. `(( ))` and `$(( ))` take a leading zero as
-  # octal, so `010` is a legitimate in-range 8 and picks row 8 -- katcoder-8bit,
-  # 38.0 GB -- for a person who pointed at row 10, while `017` answers as row 15
-  # for a reply that names no row at all. The guard asks the range question
+  # octal, so `010` is a legitimate in-range 8 and picks row 8 for a person who
+  # pointed at row 10, while `017` answers as row 15 for a reply that names no
+  # row at all. The guard asks the range question
   # positively, so the shapes bash cannot read (`08`) land in the refusal below:
   # correct but noisy, and forcing the base is what makes the row pointed at the
   # row chosen. `ram_tier` and `valid_concurrency` force the base the same way;
@@ -701,9 +671,9 @@ else
       esac
     fi
   else
-    # An install key that carries its width in the name (ornith15-8bit,
-    # qwen38-8bit) is the installer's spelling of a model plus a width; accept
-    # it here too, so both scripts take the same keys. Only a key the shared
+    # An install key that carries its width in the name (a `-4bit`/`-8bit`
+    # suffix) is the installer's spelling of a model plus a width; accept it
+    # here too, so both scripts take the same keys. Only a key the shared
     # catalogue knows is split, so a typo keeps its full name in the refusal.
     if [[ "$MODEL_ARG" == *-4bit || "$MODEL_ARG" == *-8bit ]] \
        && tinytitan_install_target "$MODEL_ARG" >/dev/null 2>&1; then
@@ -717,13 +687,13 @@ else
       MODEL_ARG="${MODEL_ARG%-*bit}"
     fi
     if ! tinytitan_resolve_model "$MODEL_ARG" 2>/dev/null; then
-      echo "unknown model: $MODEL_ARG (a model id, or ornith|ornith122|qwen36|agentworld|katcoder|qwen38|qwen35-2b|qwen35-4b|qwen35-9b|inkling-q4-k-xl-unsloth|inkling2mini)" >&2
+      echo "unknown model: $MODEL_ARG (a model id, or ornith|inkling-q4-k-xl-unsloth|inkling2mini)" >&2
       if (( dynamic )); then echo "installed: ${TINYTITAN_CAT_ID[*]+"${TINYTITAN_CAT_ID[*]}"}" >&2; fi
       exit 2
     fi
-    # No width given means 8-bit, the historical default; if a model only ships
-    # 4-bit (such as Inkling 2 Mini), select 4-bit automatically when no --bits
-    # was specified.
+    # No width given means 8-bit, the historical default; every shipped row is
+    # 4-bit only, so 4-bit is selected automatically when no --bits was
+    # specified.
     if [[ -z "$BITS" ]] \
       && ! tinytitan_install_key "$TINYTITAN_MODEL_STEM" 8 >/dev/null 2>&1 \
       && tinytitan_install_key "$TINYTITAN_MODEL_STEM" 4 >/dev/null 2>&1; then
@@ -772,90 +742,20 @@ fi
 MODEL_ID="${TINYTITAN_CAT_ID[$idx]}"
 MODEL_NAME="${TINYTITAN_CAT_NAME[$idx]}"
 MODEL_QUANT="${TINYTITAN_CAT_QUANT[$idx]}"
-MODEL_BACKEND="${TINYTITAN_CAT_BACKEND[$idx]}"
 MODEL_DIR="${TINYTITAN_CAT_PATH[$idx]}"
 IFS=',' read -r -a levels <<< "${TINYTITAN_CAT_THINKING[$idx]}"
 
 # ============================================================
-# 3b) Engine: which engine serves this install, and what was asked for
+# 3b) Engine: every shipped install is a GPU plugin
 # ============================================================
 
-# The catalog says which engines can serve an install. Almost every install has
-# exactly one -- a MoE family is GPU-only because the CPU engine does not
-# implement those shapes, and a converted snapshot is CPU-only -- but the dense
-# Qwen 3.5 models (2B/4B/9B) are implemented by *both*, from the same `.ssdai`
-# payload. That is the one case where the engine is a real choice, so it is the
-# one case that asks.
-IFS=',' read -r -a engines <<< "${TINYTITAN_CAT_ENGINES[$idx]:-$MODEL_BACKEND}"
-default_engine="${TINYTITAN_CAT_BACKEND[$idx]}"
-engine_family="${TINYTITAN_CAT_FAMILY[$idx]:--}"
-engine_name() { if [[ "$1" == cpu ]]; then echo CPU; else echo GPU; fi; }
-engine_available() {
-  local candidate
-  for candidate in "${engines[@]+"${engines[@]}"}"; do [[ "$candidate" == "$1" ]] && return 0; done
-  return 1
-}
-engine_reason() {
-  if [[ "$1" == cpu ]]; then
-    echo "$MODEL_NAME ${MODEL_QUANT}-bit declares family $engine_family, which the GPU engine does not implement; it runs on the CPU engine"
-  else
-    echo "$MODEL_NAME ${MODEL_QUANT}-bit declares family $engine_family, which the CPU engine does not implement; it runs on the GPU engine"
-  fi
-}
-
-if [[ -n "$ENGINE_ARG" ]]; then
-  case "$ENGINE_ARG" in
-    cpu|gpu) ;;
-    *) echo "unknown --engine: $ENGINE_ARG (cpu|gpu)" >&2; exit 2 ;;
-  esac
-  if ! engine_available "$ENGINE_ARG"; then
-    echo "$(engine_reason "$default_engine")." >&2
-    echo "--engine $ENGINE_ARG is not available for it." >&2
-    exit 2
-  fi
-  ENGINE="$ENGINE_ARG"
-elif (( ${#engines[@]} > 1 )) && (( INTERACTIVE )); then
-  echo ""
-  echo "Which engine? $MODEL_NAME ${MODEL_QUANT}-bit runs on both."
-  default_choice=1
-  for (( i = 0; i < ${#engines[@]}; i++ )); do
-    note=""
-    if [[ "${engines[$i]}" == "$default_engine" ]]; then
-      default_choice=$((i + 1))
-      note="  (default)"
-    fi
-    printf "  %d) %s%s\n" "$((i + 1))" "$(engine_name "${engines[$i]}")" "$note"
-  done
-  printf "Choice [1-%d] (default %d): " "${#engines[@]}" "$default_choice"
-  read -r engine_choice || exit 1
-  engine_choice="${engine_choice:-$default_choice}"
-  if [[ "$engine_choice" =~ ^[0-9]+$ ]] \
-     && (( engine_choice >= 1 && engine_choice <= ${#engines[@]} )); then
-    ENGINE="${engines[$((engine_choice - 1))]}"
-  else
-    echo "invalid choice: $engine_choice" >&2; exit 2
-  fi
-else
-  ENGINE="$default_engine"
-fi
-
-# The engine is stated, and whether it was a choice. The list's engine column
-# shows the default; this says which one this run will use and why there is (or
-# is not) an alternative.
-if (( ${#engines[@]} > 1 )); then
-  engine_line="$(engine_name "$ENGINE") -- your choice of $(printf '%s' "${engines[*]+"${engines[*]}"}" | tr ' ' '/')"
-else
-  engine_line="$(engine_name "$ENGINE") only -- $(engine_reason "$ENGINE")"
-fi
-if (( INTERACTIVE )); then echo "Engine: $engine_line"; fi
-# The request names the engine with an `@cpu`/`@gpu` suffix when it is not the
-# install's default; the server registers those aliases from the same catalog
-# field, so the two cannot disagree about what is available.
+# The dense CPU engine and the second engine it gave the dense family left with
+# TT-142 slice (b) (2026-11-28). There is one engine to select now, so the
+# launcher states it rather than asking or accepting a flag that chooses
+# nothing.
 MODEL_ID_LAUNCH="$MODEL_ID"
-if [[ "$ENGINE" != "$default_engine" ]]; then
-  MODEL_ID_LAUNCH="${MODEL_ID}@${ENGINE}"
-fi
-MODEL_BACKEND="$ENGINE"
+engine_line="GPU only -- every shipped install is a plugin"
+if (( INTERACTIVE )); then echo "Engine: GPU"; fi
 
 # ============================================================
 # 4) Answers: standard or concise
@@ -1070,14 +970,10 @@ warn_ram_over_rule() {
 
 if [[ -n "$RAM_ARG" ]]; then
   if ! ram_gb="$(ram_tier "$RAM_ARG")"; then
-    echo "unknown RAM target: $RAM_ARG (minimum 4 GB; the weights plus a minimum expert cache are ~4.7 GB on a 125B install, so a smaller target cannot be honoured)" >&2
+    echo "unknown RAM target: $RAM_ARG (minimum 4 GB; the resident weights plus a minimum expert cache are always more than that, so a smaller target cannot be honoured)" >&2
     exit 2
   fi
-  if [[ "$ENGINE" != "cpu" ]]; then warn_ram_over_rule; fi
-elif [[ "$ENGINE" == "cpu" ]]; then
-  # Nothing to ask: the CPU engine holds the whole model resident and has no
-  # routed-expert cache, so a budget would be a number that changes nothing.
-  ram_gb=""
+  warn_ram_over_rule
 elif (( ! INTERACTIVE )); then
   # Unattended or dry run: Inkling Q4 defaults to 14 GB (measured coding sweet
   # spot with 128K context and 8-bit KV on a 24 GB Mac) when the machine has at
@@ -1104,8 +1000,8 @@ else
   fi
   echo "  1) 4 GB     2) 6 GB     3) 8 GB    4) 10 GB"
   echo "  5) 12 GB    6) 14 GB    7) 16 GB   8) Custom"
-  echo "  (4 GB is the floor: the weights plus the minimum expert cache are"
-  echo "   about 4.7 GB on a 125B install, so a smaller target cannot be met)"
+  echo "  (4 GB is the floor: the resident weights plus the minimum expert cache"
+  echo "   are always more than that, so a smaller target cannot be met)"
   echo "  9) Model default (${rule_hint})"
   printf "Choice [1-9] (default 9): "
   read -r ram_choice || exit 1
@@ -1165,16 +1061,6 @@ if [[ -n "$ram_gb" ]]; then
   fi
 fi
 
-# A CPU model ignores the routed-expert cache entirely, so say what the number
-# does rather than leaving a budget that never takes effect.
-if [[ "$ENGINE" == "cpu" ]]; then
-  ram_note="not applicable (no routed-expert cache on the CPU engine)"
-  if [[ -n "$RAM_ARG" ]]; then
-    echo "NOTE: $MODEL_NAME runs on the CPU and has no routed-expert cache;" >&2
-    echo "      --ram $RAM_ARG does not apply to it." >&2
-  fi
-fi
-
 # ============================================================
 # 7) Advanced server features
 # ============================================================
@@ -1226,7 +1112,7 @@ elif [[ -n "$CONTEXT_ARG" ]]; then
     echo "unknown --context: $CONTEXT_ARG (a rung 4k..2m, native, or max)" >&2
     exit 2
   fi
-elif [[ "$ENGINE" != "cpu" ]] && (( INTERACTIVE )); then
+elif (( INTERACTIVE )); then
   echo ""
   echo "Context window?"
   echo "  1) 16K (16384)       2) 32K (32768)       3) 64K (65536)"
@@ -1265,7 +1151,7 @@ fi
 
 if [[ -n "$KV_ARG" ]]; then
   kv_bits="$KV_ARG"
-elif [[ "$ENGINE" != "cpu" ]] && (( INTERACTIVE )); then
+elif (( INTERACTIVE )); then
   echo ""
   echo "KV-cache precision?"
   echo "  1) 8-bit (default — best balance of RAM, speed and quality)"
@@ -1334,8 +1220,6 @@ warn_concurrency_if_many() {
 }
 
 concurrency=1
-# The flag is validated whether or not it can take effect, so a typo is refused
-# rather than silently swallowed on the CPU engine.
 if [[ -n "$CONCURRENCY_ARG" ]]; then
   if ! valid_concurrency "$CONCURRENCY_ARG"; then
     echo "unknown --concurrency: $CONCURRENCY_ARG (a power of two from 1 to $MAX_CONCURRENCY)" >&2
@@ -1344,14 +1228,7 @@ if [[ -n "$CONCURRENCY_ARG" ]]; then
   concurrency="$CONCURRENCY_ARG"
 fi
 
-if [[ "$ENGINE" == "cpu" ]]; then
-  # Nothing to ask and nothing to warn about: the CPU backend's actor runs a
-  # generation to completion before the next starts, so a width above one only
-  # widens the admission window. The flag is reported as not applying in the CPU
-  # block below, and the value that reaches the server is pinned to one, so the
-  # summary cannot advertise a width the server will not run.
-  concurrency=1
-elif (( INTERACTIVE )) && [[ -z "$CONCURRENCY_ARG" ]]; then
+if (( INTERACTIVE )) && [[ -z "$CONCURRENCY_ARG" ]]; then
   echo ""
   echo "How many generations should the server serve at once?"
   echo "  1 is the default and the fastest per answer: the whole GPU works on"
@@ -1423,26 +1300,7 @@ fi
 if (( PORT < 1024 )); then
   echo "NOTE: port $PORT is privileged; macOS requires root to bind it." >&2
 fi
-non_default_port=0
-if (( PORT != TINYTITAN_DEFAULT_PORT )); then non_default_port=1; fi
 
-
-# The context, KV and YaRN flags reach the GPU runtime only. Asking for one of
-# them against a CPU model is a misunderstanding worth naming: the CPU engine
-# takes its context from the model's own config (clamped by the backend) and
-# has no quantized KV cache to pick a width for.
-if [[ "$ENGINE" == "cpu" ]]; then
-  inert_flags=()
-  [[ -n "$KV_ARG" ]] && inert_flags+=(--kv)
-  [[ -n "$CONTEXT_ARG" ]] && inert_flags+=(--context)
-  [[ -n "$CONCURRENCY_ARG" ]] && inert_flags+=(--concurrency)
-  (( YARN )) && inert_flags+=(--yarn)
-  if (( ${#inert_flags[@]} > 0 )); then
-    echo "NOTE: ${inert_flags[*]+"${inert_flags[*]}"} do not apply to the CPU engine; ignoring" >&2
-    echo "      ${inert_flags[*]+"${inert_flags[*]}"} for $MODEL_NAME." >&2
-  fi
-  kv_bits=""; max_context=""; rope_scaling="none"
-fi
 
 if [[ "$MEMORY" == "1" ]]; then
   export TINYTITAN_MEMORY=1
@@ -1477,16 +1335,12 @@ if [[ -n "$max_context" ]]; then
 elif [[ "$rope_scaling" == "none" ]]; then
   gpu_runtime+=(--max-context 262144 --rope-scaling none)
 fi
-if [[ -n "$ram_gb" && "$MODEL_BACKEND" != "cpu" ]]; then
+if [[ -n "$ram_gb" ]]; then
   gpu_runtime+=(--ram-budget "${ram_gb}G")
 fi
-# The draft head shares the target's embedding and head on the GPU path, so it
-# attaches there only; the CPU engine has no speculative path to attach to.
+# The draft head shares the target's embedding and head, so it attaches to the
+# target's install.
 if [[ -n "$MTP_MODEL_ARG" ]]; then
-  if [[ "$MODEL_BACKEND" == "cpu" ]]; then
-    echo "ERROR: --mtp-model does not apply to the CPU engine (no speculative path)" >&2
-    exit 2
-  fi
   if [[ ! -f "$MTP_MODEL_ARG/manifest.json" ]]; then
     echo "ERROR: MTP draft head not found at $MTP_MODEL_ARG" >&2
     exit 2
@@ -1500,44 +1354,30 @@ else
   server_cmd=("$BINARY" --model "$MODEL_DIR" --port "$PORT" --thinking "$( [[ "$thinking_level" == off ]] && echo off || echo on )")
 fi
 # The server validates the profile against this machine, context and model and
-# fills only the knobs no explicit flag set, so it is forwarded unchanged for
-# both engines; the log names what was applied and what had no switch.
+# fills only the knobs no explicit flag set; the log names what was applied and
+# what had no switch.
 if [[ -n "$CALIBRATION_PROFILE" ]]; then
   server_cmd+=(--calibration-profile "$CALIBRATION_PROFILE")
 fi
 
-if [[ "$MODEL_BACKEND" == "cpu" ]]; then
-  if (( dynamic )); then
-    # The catalog knows which engine each model uses; --cpu is refused here.
-    runtime_note="CPU backend | no prompt cache | context clamped by the backend | sampling from the model"
-  else
-    server_cmd+=(--cpu)
-    runtime_note="CPU backend | no prompt cache | context clamped by the backend | sampling from the model"
-  fi
-  # Pin the single-generation width the CPU engine runs at anyway, so the
-  # server's admission window matches what this launcher just told the operator.
-  server_cmd+=(--max-concurrent-sequences 1)
-  runtime_note="$runtime_note | one generation at a time"
+server_cmd+=("${gpu_runtime[@]+"${gpu_runtime[@]}"}" --max-concurrent-sequences "$concurrency")
+mtp_note="off"
+[[ -n "$MTP_MODEL_ARG" ]] && mtp_note="on (draft head)"
+# The cache mode in force, not the one asked for: above one slot the server
+# switches the session-wide cache off, and a summary that said "multi-prefix"
+# while the server ran `prompt_cache=off` would be a misreport.
+cache_note="$prompt_cache_mode"
+if (( concurrency > 1 )); then cache_note="off (above 1 at once)"; fi
+runtime_note="context ${max_context:-262144} | KV ${kv_bits}-bit | cache ${cache_note} | MTP ${mtp_note}"
+if (( concurrency > 1 )); then
+  runtime_note="$runtime_note | ${concurrency} at once (yours)"
 else
-  server_cmd+=("${gpu_runtime[@]+"${gpu_runtime[@]}"}" --max-concurrent-sequences "$concurrency")
-  mtp_note="off"
-  [[ -n "$MTP_MODEL_ARG" ]] && mtp_note="on (draft head)"
-  # The cache mode in force, not the one asked for: above one slot the server
-  # switches the session-wide cache off, and a summary that said "multi-prefix"
-  # while the server ran `prompt_cache=off` would be a misreport.
-  cache_note="$prompt_cache_mode"
-  if (( concurrency > 1 )); then cache_note="off (above 1 at once)"; fi
-  runtime_note="context ${max_context:-262144} | KV ${kv_bits}-bit | cache ${cache_note} | MTP ${mtp_note}"
-  if (( concurrency > 1 )); then
-    runtime_note="$runtime_note | ${concurrency} at once (yours)"
-  else
-    runtime_note="$runtime_note | one generation at a time"
-  fi
-  if [[ -n "$ram_gb" ]]; then
-    runtime_note="$runtime_note | RAM target ${ram_gb} GB (yours)"
-  else
-    runtime_note="$runtime_note | expert cache, prefetch, sampling from the model profile"
-  fi
+  runtime_note="$runtime_note | one generation at a time"
+fi
+if [[ -n "$ram_gb" ]]; then
+  runtime_note="$runtime_note | RAM target ${ram_gb} GB (yours)"
+else
+  runtime_note="$runtime_note | expert cache, prefetch, sampling from the model profile"
 fi
 
 # The base API id is what the catalog calls the install (it ends in the
@@ -1568,7 +1408,7 @@ api_model_note=""
 print_setup() {
   echo ""
   echo "============================================================"
-  echo " TinyTitanServer ready — $MODEL_NAME ${MODEL_QUANT}-bit ($( [[ "$MODEL_BACKEND" == cpu ]] && echo CPU || echo GPU ))"
+  echo " TinyTitanServer ready — $MODEL_NAME ${MODEL_QUANT}-bit (GPU)"
   echo "                                            answers ${mode_word}, thinking ${think_word}"
   echo "============================================================"
   echo ""
@@ -1584,13 +1424,6 @@ print_setup() {
     echo "  API key:    any value (the server does not authenticate)"
     echo "  Model:      $launch_model $api_model_note"
     echo "  Endpoints:  POST /v1/chat/completions, POST /v1/responses"
-  fi
-  if (( non_default_port )); then
-    echo ""
-    echo "Port $PORT is not the default, so anything that assumes ${TINYTITAN_DEFAULT_PORT} needs"
-    echo "telling. The DeepSeek Harness route is one of those; regenerate it"
-    echo "against this server with:"
-    echo "  TINYTITAN_PORT=$PORT tools/dsh_route.sh --write"
   fi
   echo ""
   if (( dynamic )); then

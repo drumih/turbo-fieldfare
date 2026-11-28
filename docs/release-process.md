@@ -88,7 +88,7 @@ remember.
 
 The tools archive is the third: `git archive` of the tag, which is what
 `tools/install_tinytitan.sh` downloads into `~/.tinytitan/src` and then *runs* —
-the launcher, the model installer, the DeepSeek Harness setup. It therefore has to
+the launcher and the model installer. It therefore has to
 carry a published checksum for the installer to accept the release at all: the
 installer verifies both downloaded trees and stops if either cannot be verified, so
 **a release that skips this asset is a release nobody can install.** That is why
@@ -256,22 +256,22 @@ discarded twice before a quiet window could be found.
 The tooling stays, and a record is worth taking when the machine is quiet:
 
 ```bash
-# on the release machine, with the release build and the 4B install present
+# on the release machine, with the release build and the Ornith 4-bit install present
 tools/internal-speeds.py --record --label vX.Y \
   --baseline benchmark/internal-speeds/<previous>.json
 ```
 
-It measures GPU kernel bandwidth (QKV GEMV, routed MoE, GDN in-projection), CPU
-int8 affine GEMV bandwidth, prefill and decode tok/s, time to first token, the
-effective decode bandwidth, and a quality proxy on the fixed prompt
-*"difference swift vs c++ in detail"*. The full field list is in
-`benchmark/internal-speeds/README.md`.
+It measures GPU kernel bandwidth (QKV GEMV, routed MoE, GDN in-projection),
+prefill and decode tok/s, time to first token, the effective decode bandwidth,
+and a quality proxy on the fixed prompt *"difference swift vs c++ in detail"*.
+The full field list is in `benchmark/internal-speeds/README.md`.
 
-**Records are per (model, prompt).** The mandatory record is the 4B; an ANE
-prefill number exists for any install whose family the sidecar exporter can
-describe — the qwen36 MoE family and the dense Qwen 3.5 family, since the
-exporter now reads its geometry from the model's manifest. Record such an
-install as an additional record when a sidecar is present:
+**Records are per (model, prompt).** The mandatory record is the shipped Ornith
+1.5 35B-A3B 4-bit install, which is the tool's default; an ANE prefill number
+exists for any install whose family the sidecar exporter can describe — the
+qwen36 MoE family, since the exporter reads its geometry from the model's
+manifest. Record such an install as an additional record when a sidecar is
+present:
 
 ```bash
 tools/internal-speeds.py --record --label vX.Y-<model> \
@@ -289,7 +289,7 @@ of a speedup. The ANE also requires a 4,096-token prefill chunk and a prompt tha
 fills one; a model left on a smaller chunk cannot reach it at all.
 
 With no `--baseline`, the comparison picks the newest previous record for the
-**same model and prompt**, so extra records never become the 4B's baseline. A
+**same model and prompt**, so extra records never become the default model's baseline. A
 model with no install is reported **not checked** — never fetched to fill a row.
 An ANE row with no sidecar is recorded not applicable, with the reason.
 
@@ -304,7 +304,7 @@ numerics change moves it, and `### Verification` should say so.
 
 Commit the new `benchmark/internal-speeds/<label>.json` with the release. Do
 not overwrite an older record: the diff against it is the point, and the record
-is only valid for one (machine, build, model) triple. If the 4B install is
+is only valid for one (machine, build, model) triple. If the Ornith install is
 absent, the step is reported as **not checked** like a missing golden — never
 "fixed" by installing a model for it, and never skipped silently.
 
@@ -316,7 +316,7 @@ If the log shows this, **no golden was compared**:
 refusing to start: these processes match the model-process guard
   91687 .../swiftpm-testing-helper --test-bundle-path .../WebTransport...
 stop them yourself, or re-run when they are gone. This script never terminates a process it did not start.
-error: golden baseline mismatch (qwen38-4)
+error: golden baseline mismatch (ornith-4)
 ```
 
 `release.sh` reports the refusal as `golden baseline mismatch (<target>)`,
@@ -374,8 +374,8 @@ says out loud which ones it could not check:
 
 ```
   -- NOT CHECKED golden baseline ornith-4 (ornith-1.5_35B_A3B_4Bit): no install under models/
-  4 golden baseline(s) identical
-  NOT CHECKED — no install in models/, and none may be fetched to fix that: ornith-8 ornith-4 qwen36-4 qwen36-8 agentworld-4 agentworld-8
+  2 golden baseline(s) identical
+  NOT CHECKED — no install in models/, and none may be fetched to fix that: ornith-4 inkling2-gguf-q4 inkling2-nvfp4
   the release notes must name every baseline that was not checked
 ```
 

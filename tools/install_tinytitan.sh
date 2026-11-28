@@ -37,7 +37,7 @@
 #   --model NAME     install this model without asking. Omit it and, with a
 #                    terminal, the installer shows the model list to choose from
 #                    (`tools/install_models.sh --choose`); through a pipe it
-#                    takes ornith15-8bit rather than hanging on a question.
+#                    takes ornith15 rather than hanging on a question.
 #   --no-model       install no model
 #   --version TAG    install that release instead of the newest (e.g. --version v6.0)
 #   --from-source    clone and `swift build` instead of downloading a release.
@@ -48,7 +48,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/Pummelchen/TinyTitan.git"
 REPO_URL_RAW="https://raw.githubusercontent.com/Pummelchen/TinyTitan/main"
-DEFAULT_MODEL="ornith15-8bit"
+DEFAULT_MODEL="ornith15"
 DEFAULT_DIR="$HOME/TinyTitan"
 
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -145,6 +145,14 @@ done
 # so an installed copy keeps its binaries in `$INSTALL_ROOT/bin` and tells the
 # tools where with TINYTITAN_BIN_DIR.
 INSTALL_ROOT="${TINYTITAN_ROOT:-$HOME/.tinytitan}"
+# Everything below replaces or removes `$INSTALL_ROOT/bin` and `.../src`, and
+# writes models under it. A root of `/` or the person's home would turn that into
+# `rm -rf /bin` / `rm -rf ~/bin`; a relative root would resolve under whatever
+# directory the script happened to be started from. The install root is a
+# private directory or the install does not run (AUD-0107).
+if [[ "$INSTALL_ROOT" != /* || "$INSTALL_ROOT" == "/" || "$INSTALL_ROOT" == "$HOME" ]]; then
+  die "refusing TINYTITAN_ROOT=$INSTALL_ROOT: the installer replaces its bin and src directories, so the root must be a private absolute path below your home (default ~/.tinytitan), not /, your home itself, or relative"
+fi
 BIN_PATH="$INSTALL_ROOT/bin"
 SRC_PATH="$INSTALL_ROOT/src"
 MODELS_PATH="$INSTALL_ROOT/models"
@@ -292,7 +300,7 @@ install_from_release() {
   xattr -dr com.apple.quarantine "$BIN_PATH" 2>/dev/null || true
   ok "Engine in $BIN_PATH"
 
-  # The tools, the DSH plugin and the docs, from the same tag. Small, and it is
+  # The tools and the docs, from the same tag. Small, and it is
   # what makes the layout identical to a checkout apart from the build.
   say "Downloading the matching tools"
   src_url="https://github.com/Pummelchen/TinyTitan/releases/download/$tag/$tools_asset"
@@ -408,8 +416,8 @@ else
   MODELS_PATH_FINAL="$MODELS_PATH"
 fi
 
-# Exported so every tool this installer runs — the model installer, the launcher,
-# the route writer, the DSH setup — finds the binaries and the models without
+# Exported so every tool this installer runs — the model installer and the
+# launcher — finds the binaries and the models without
 # anyone having to pass them down. A checkout's defaults still apply when these
 # are unset, so this changes nothing for `swift build` users.
 export TINYTITAN_BIN_DIR="$BIN_PATH_FINAL"
@@ -440,9 +448,8 @@ else
   if (( MODEL_WAS_SET )) || [[ ! -t 0 ]]; then
     echo "  No model is installed yet. TinyTitan needs one to run."
     if [[ "$MODEL" == "$DEFAULT_MODEL" ]]; then
-      echo "  The recommended starting model is Ornith 1.5 35B-A3B at 8-bit,"
-      echo "  about 37 GB installed. The 4-bit version is about 20 GB and faster"
-      echo "  to download if that is a lot:  $TOOLS_PATH/install_models.sh ornith15"
+      echo "  The recommended starting model is Ornith 1.5 35B-A3B at 4-bit,"
+      echo "  about 20 GB installed:  $TOOLS_PATH/install_models.sh ornith15"
     else
       echo "  This run was asked for '$MODEL'."
     fi
@@ -530,8 +537,6 @@ echo "  It prints the base URL to point a client at - by default"
 echo "  http://127.0.0.1:8080/v1 with any API key; --port changes the port."
 echo "  Keep the window open while you use it; one model runs at a time."
 echo
-echo "  For the DeepSeek Harness integration, install the plugins under plugins/"
-echo "  into your own DSH profile; this project no longer installs one for you."
 echo "  New to this? Start here:"
 echo "    https://github.com/Pummelchen/TinyTitan/wiki/Getting-Started"
 echo "  Questions and bug reports: https://github.com/Pummelchen/TinyTitan/issues"
