@@ -3151,9 +3151,9 @@ Three independent counters then agree to ±1 read, in all six feeder arms:
 That is the mechanism, and it is in the code. A plan adopts a speculative read only if its buffer is ready when
 the router's indices come back: `if let source = prefetched[...]` memcpys it into the slot, and anything without
 a ready buffer falls through to `misses.append(index)`
-([PreadExpertStreamer+Plan.swift:95-106](../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Plan.swift#L95)),
+(`PreadExpertStreamer+Plan.swift:95-106`),
 while every demand miss charges `experts.count × expertStride` to the byte counter
-([PreadExpertStreamer+Residency.swift:381](../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Residency.swift#L381)).
+(`PreadExpertStreamer+Residency.swift:381`).
 A late speculative read is therefore **not used at all**: the same 2.641 MiB crosses the bus twice, once in the
 window the feeder stole and once on the path the token waits for. That is why the engine reads *more* under a
 co-tenant (197.3 → 213.8 → 241.5 MiB/token) — a fixed-bytes model like #188's cannot predict it, and it is the
@@ -3243,9 +3243,9 @@ engine's own ring discards ~21 reads per token, and §5ag prices that and keeps 
 
 §5af refused the *external* constant feeder and left the internal one unpriced. The shipped decode path already
 does what the operator described — it keeps the drive reading while the GPU computes — through a one-slot staging
-ring ([ExpertPrefetchRing.swift:154](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L154),
+ring (`ExpertPrefetchRing.swift:154`,
 built with `slotCount: ringDepth` at
-[RealForwardRunner+BuildCore.swift:99](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift#L99)).
+`RealForwardRunner+BuildCore.swift:99`).
 `TINYTITAN_PREDICTIVE_PREFETCH=0` turns it off and has never been run at this configuration —
 `docs/qwen38-remaining-levers-plan.md:59` lists it as a check under hypothesis 1 and never ran it, and the
 September depth study that retired two- and three-ahead ran at `--ram-budget 8G` with no depth-0 arm.
@@ -3283,7 +3283,7 @@ found the shipped probe the best ordering available: P@1 0.552, P@2 0.450, P@3 0
 re-ranking, the previous token's route and the previous token's misses are neutral or worse — the temporal
 predictors stage *nothing*, because the cache has already absorbed that reuse. Its monotone decay by rank also
 settles what this section would otherwise have had to open: the list the ring truncates with `prefix(count)`
-([ExpertPrefetchRing.swift:88-98](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L88))
+(`ExpertPrefetchRing.swift:88-98`)
 is already in router-weight order, so the staged expert is the highest-weight non-resident prediction rather
 than an arbitrary one, and the caller's residency walk decides where it stops. The same study priced the
 *volume* question and lost every arm: 2 slots −3.3 %, 3 slots −10.7 %, mixed horizon −1.4 %, L+2 horizon −3.7 %,
@@ -3325,7 +3325,7 @@ position, and adoption depends on the headroom. That is #194.
    consistent with #192's control.
 4. **`engine MiB/tok` is demand-path bytes only.** `recordSuccessfulLoadsUnlocked` charges
    `experts.count × expertStride` on the demand load path and the adoption path only bumps the load count
-   ([PreadExpertStreamer+Residency.swift:379-399](../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Residency.swift#L379)),
+   (`PreadExpertStreamer+Residency.swift:379-399`),
    so speculative reads never appear in `expert_read_mib`. That is why the engine/device gap is the ring's
    traffic and not a discrepancy — the gap in the ring-on arm (112.0 MiB/token) is `39.45 × 2.641 = 104.2`
    plus the 7.8 MiB residual, which closes to 0.4 %.
@@ -3359,7 +3359,7 @@ responses are byte-identical (`md5 c172890df88cdbbfa0627bd320d16614`).
 `ExpertPrefetchRing.begin` is re-implemented offline exactly: at layer L the staged expert is the **first
 element of `next_layer_prediction` that is not in the target layer's `resident` list**, taken from the record at
 (`position`, L+1) — the same set the caller passes in
-([RealForwardRunner+DecodeMoE.swift:322-349](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L322)),
+(`RealForwardRunner+DecodeMoE.swift:322-349`),
 `model.routedExpertResidentIDs(layer: L + 1)`. Each staged read is then classified against that layer's own
 record: *correct* if it is in `experts` (the exact route), *adopted* if it is in `experts` and **not** in
 `misses` (the trace's `misses` are post-adoption, so a read the plan took from the ring is not a miss), *late* if
@@ -3800,10 +3800,10 @@ Deviations.
 
 §5aj's deviation (9) is this section's premise, and it was checked rather than assumed. The engine hands the ring
 the **whole** ranked prediction and lets the ring's own size cap the reads
-([RealForwardRunner+DecodeMoE.swift:334-348](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L334)),
+(`RealForwardRunner+DecodeMoE.swift:334-348`),
 and `ExpertPrefetchRing.begin` then computes `wanted = experts.filter { !resident.contains($0) && … }`,
 `count = min(wanted.count, free.count)` and stages `wanted.prefix(count)`
-([ExpertPrefetchRing.swift:88-98](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L88)).
+(`ExpertPrefetchRing.swift:88-98`).
 That is **filter first, cap second**. The screen had been doing the opposite — cap the ranking at `top_m`, then
 drop the resident names — which is exactly the v4.3 behaviour the same comment records as the reason v4.3 lost.
 One flag name was sweeping two different axes, and every `top_m` figure in §5aj belongs to the withdrawn one.
@@ -3959,7 +3959,7 @@ Deviations.
 
 §5ak closed **depth as a uniform knob**: one number, applied to every layer, decided by the engine's own paired
 M=1/M=2/M=4 series. That series never varied the other axis in the same line of the build path — depth is *one
-scalar for all 47 links* ([RealForwardRunner+BuildCore.swift:87](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift#L87),
+scalar for all 47 links* (`RealForwardRunner+BuildCore.swift:87`,
 handed to the ring at `slotCount: ringDepth` line 99) — and the §5z result that survived the whole campaign says
 why a uniform number is suspect: **which layer is busy is a property of the model; which expert is busy is a
 property of the conversation**, and six cross-trace per-layer budget transfers all beat the shipped uniform split.
@@ -4120,7 +4120,7 @@ screen says the layer axis could be worth ~12 points relative to the uniform arm
 It is not implementable by flipping a knob, and this is the concrete finding for whoever runs it:
 
 - `ExpertPrefetchRing.begin(model:layer:experts:resident:currentLayer:)`
-  ([ExpertPrefetchRing.swift:65-114](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L65)) takes
+  (`ExpertPrefetchRing.swift:65-114`) takes
   **no depth argument** — the depth arrives once, as the ring's `slotCount`, and `wanted.prefix(count)` caps every
   link identically.
 - The ring carries **global counters only** — `issuedReads` (:51), `begins` (:58), `reclaimedOps` (:61) and the
@@ -4223,7 +4223,7 @@ what does the cache still hold at the moment they are demanded:
 | 2 | 54 682 | 53 716 (0.982) | 966 (0.018) |
 
 Not a rate near one — exactly one, with no exception in 70 043 observations, on the *pre-plan* residency capture
-([RealForwardRunner+Diagnostics.swift:151-153](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+Diagnostics.swift#L151):
+(`RealForwardRunner+Diagnostics.swift:151-153`:
 "`resident` is captured before cache planning so a later miss reservation cannot make the trace falsely report an
 expert as absent"). The complement carries the lesson: **every demand miss at `t+1` is a name that was not routed
 at `t`.** So a one-token-ahead feeder would issue reads only for experts that are already hits, and would need to
@@ -4265,7 +4265,7 @@ Deviations.
    resident view averages 91.9-95.9 of the 96 slots while admitting only **1.78 demand misses per scored link**
    (32 046 over 18 001; 1.83 per observation over all 18 384), so a token's arrivals are about 2 % of what the
    layer already holds, and the order deciding who is dropped is LFU by accumulated use count
-   ([ExpertCacheTypes.swift:176](../sources/TinyTitan/Infrastructure/Streaming/ExpertCacheTypes.swift#L176)) —
+   (`ExpertCacheTypes.swift:176`) —
    LRU is the configured alternative and was not run, so neither order has been varied here. A tighter budget,
    where those two arrivals are a larger share, is what would break the 1.000; §5r-§5s's budget work is where that
    trade lives. The smallest resident set anywhere in the capture is 28, at positions 10-12 — the cold-start ramp,
@@ -4379,11 +4379,11 @@ residual rather than on a route that has not been drawn yet.
 What the screen could not supply was the *arm a shipped engine would actually run*: not a learned co-occurrence
 table but the second probe's own ranking, and whether that ranking still aims one layer further out. The flag for
 it already exists and needs no code —
-[RealForwardRunner.swift:156-160](../sources/TinyTitan/Runtime/Inference/RealForwardRunner.swift#L156)
+`RealForwardRunner.swift:156-160`
 reads `TINYTITAN_PROBE2_TRACE=1`,
-[RealForwardRunner+DecodeLayers.swift:179](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift#L179)
+`RealForwardRunner+DecodeLayers.swift:179`
 encodes layer L+2's router on `hidden: routedX` (L's residual) into a dedicated buffer, and
-[RealForwardRunner+DecodeMoE.swift:80](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L80)
+`RealForwardRunner+DecodeMoE.swift:80`
 is its **only** consumer: the value reaches the trace line and nowhere else. The #194 capture simply did not set
 the flag.
 
@@ -4431,11 +4431,11 @@ Deviations.
 
 §5an ended on an inference it could not test and told the next reader exactly what would test it. This section is
 that run. One model run, no code change: the flag
-[RealForwardRunner.swift:156-160](../sources/TinyTitan/Runtime/Inference/RealForwardRunner.swift#L156)
+`RealForwardRunner.swift:156-160`
 already exists, the L+2 router encode at
-[RealForwardRunner+DecodeLayers.swift:179](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift#L179)
+`RealForwardRunner+DecodeLayers.swift:179`
 already runs on layer L's residual, and
-[RealForwardRunner+DecodeMoE.swift:80](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L80)
+`RealForwardRunner+DecodeMoE.swift:80`
 is still the only consumer — the value reaches the trace line and nowhere else, so nothing here is a shipped arm
 and nothing here needed a rebuild.
 
@@ -4579,10 +4579,10 @@ one of them is below the band's floor.
 ### The instrument needed one change first
 
 The seam was already in the tree from `dcebe75` — `TINYTITAN_PREFETCH_LAYER_DEPTH`
-([../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift:17](../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift#L17),
-read at [../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift:104](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift#L104),
+(`../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift:17`,
+read at `../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift:104`,
 applied as `min(freeSlots, depthByTargetLayer[layer] ?? slots.count)` at
-[../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:116](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L116))
+`../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:116`)
 — and it is default-off: with the variable unset the parse gets `nil` and every link keeps the shipped depth.
 
 What the sweep could not do was answer the hash half of that sentence. It compared rates without proving the arms
@@ -4669,7 +4669,7 @@ first time in the campaign, and the arm is not near either line.
 
 `expert_evictions` reads **51 086** and `expert_reloads` **43 662** in every arm of every round, while the hit and
 miss columns move by thousands. Reading the increment site explains the shape of the problem: line 75 of
-[../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Plan.swift:75](../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Plan.swift#L75)
+`../sources/TinyTitan/Infrastructure/Streaming/PreadExpertStreamer+Plan.swift:75`
 ticks an eviction per demand-miss slot the plan reassigns, so the column describes the demand plan rather than the
 cache's total pressure — and a speculative arrival that pushed an adopted expert out would not necessarily appear
 in it. The consequence for this page is narrow and it is a refusal, not a mechanism: the displacement channel —
@@ -4911,7 +4911,7 @@ prediction of the campaign — and its magnitude is smaller than §5ap's four-ro
 
 `next_weights` is the field the trace already carries and every earlier section ignored: the probe's own weight
 vector for the L+1 candidate list, index-aligned with `next_layer_prediction` at
-[../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift:287](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift#L287).
+`../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift:287`.
 The engine is computing layer L while the ring stages for L+1, so these numbers are in hand at issue time — a
 gate on them carries no future information. `/tmp/seam204/conf.py` reconstructs the shipped depth-1 issue set
 exactly (the first non-resident name in prediction order, filter-then-cap), labels each read *needed*, and
@@ -4941,18 +4941,18 @@ closure: the subtraction lever exists, is positive, and is capped at the +0.05�
 ### Why the seam is not built
 
 Expressing the six-link list needs `depth == 0`, which today is a refusal at
-[../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift:43](../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift#L43)
+`../sources/TinyTitan/Runtime/Configuration/PrefetchDepthProfile.swift:43`
 and an existing test assertion at
-[../tests/TinyTitan/Runtime/ExpertPrefetchDepthTests.swift:40](../tests/TinyTitan/Runtime/ExpertPrefetchDepthTests.swift#L40)
+`../tests/TinyTitan/Runtime/ExpertPrefetchDepthTests.swift:40`
 (`"3=0"` is in the refused list). Everything downstream already handles it: `staged()` returns an empty list
 and `begin` returns before issuing
-[../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:114-120](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L114-L120),
+`../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:114-120`,
 and `slotCount: max(ringDepth, depthByTargetLayer.values.max() ?? ringDepth)` at
-[../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift:114](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift#L114)
+`../sources/TinyTitan/Runtime/Inference/RealForwardRunner+BuildCore.swift:114`
 leaves a pure-suppression list at the shipped one-slot ring, so the arm would allocate exactly what the baseline
 allocates. It is a one-line change plus inverting that assertion plus a summary line that must not call a
 suppression list `links_deep`
-([../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:169](../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift#L169)).
+(`../sources/TinyTitan/Runtime/Inference/ExpertPrefetchRing.swift:169`).
 
 It is not built because the arm it exists to measure cannot be decided. At +0.05…+0.32 % against §5ap's observed
 paired spread (1.6 points over four rounds, sd ≈ 0.7), resolving the sign needs on the order of **30-60 clean
@@ -5980,7 +5980,7 @@ deliver several percent of the bill *per* quality-preserving change to be measur
 1. **The ceiling is the optimistic one.** §5af measured the device wall at 3.3-3.4 GB/s across 30 slice × worker
    shapes and named 3.3-3.4 the planning number, superseding the 3.92 the `ParallelExpertReader` header records
    (1 thread 2.43, 4 threads 3.92, 8 threads 3.92 saturated —
-   [`sources/TinyTitan/Infrastructure/Streaming/ParallelExpertReader.swift:9-11`](../sources/TinyTitan/Infrastructure/Streaming/ParallelExpertReader.swift#L9)).
+   `sources/TinyTitan/Infrastructure/Streaming/ParallelExpertReader.swift:9-11`).
    Against §5af's 3.35 GB/s the conversion is **47 %** instead of 55 %, so the 0.140 ms/MB is generous to the read
    path by both constructions at once. It is not a ceiling in the "best case" sense; it is the high end.
 2. **§5ar's withholding lever is a token effect, not a drive effect.** Its band is 0.788-1.301 ms per *issued*
@@ -6236,7 +6236,7 @@ statement about an unstable page, not a price.*
 
 §5aa closed the cache-change reading of the constant-feeder premise by handing the scheduling reading to another
 instrument: "answering it needs the live paired A/B method, not more offline ranking". The engine names one such A/B.
-[`RealForwardRunner+DecodeLayers.swift:280`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift#L280)
+`RealForwardRunner+DecodeLayers.swift:280`
 still carries the comment "the prefetch gate that used them (`TINYTITAN_PREFETCH_MIN_MARGIN`) measured -4.2% and is
 gone", and the run that produced that −4.2 % is section 8 of
 [qwen38-decode-profile-2026-09-05.md](qwen38-decode-profile-2026-09-05.md) — the table this campaign has quoted for
@@ -6316,8 +6316,8 @@ And by the counter the premise is actually about, the shipped engine already liv
 *accumulated* read duration
 ([`COUNTERS`](../benchmark/tinytitan_knob_sweep.py#L257)), not critical-path time: the exposed part is
 `totalExposedIoNanos`, written where a read's completion misses the layer that needed it
-([`+DecodeMoE.swift:318`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L318),
-[`+DecodeMoEFinalize.swift:63`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoEFinalize.swift#L63)),
+(`+DecodeMoE.swift:318`,
+`+DecodeMoEFinalize.swift:63`),
 and the summary prints the ratio as `io_hidden_pct`
 ([`+Diagnostics.swift:326`](../sources/TinyTitanLib/ServerModelSession+Diagnostics.swift#L326)). September's own
 baseline reads `66 (19%)`, `67 (18%)`, `70 (18%)` hidden
@@ -6332,7 +6332,7 @@ quality — which is where §5ay and §5z already said the remaining tok/s lives
 it.* The standing ruling is that **"`io_hidden_pct` is unfit for any future overlap claim"** (§5w's verdicts, doc line
 1744), and the reason is in the same section (line 1553): the counter answers "did the **host** have to block", not
 "did the **GPU** go idle", because the routed command buffer is event-gated on the device
-([`+DecodeMoE.swift:374`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeMoE.swift#L374)), so when
+(`+DecodeMoE.swift:374`), so when
 bytes are late the device waits, the host does not, and the token still reports as fully hidden. §5v was overturned
 for making this move over a 0.075% prize, §5ax was amended for a 99.89% clause, §5ay's deviation 6 recorded the
 pattern — and this section made it a third time, with §5w's refuting ledger already committed some 4,650 lines earlier
@@ -6392,14 +6392,14 @@ ray reading above is what is left, and it is a *shape* statement, not a price.
    *Amended by the §5ba correction:* withdrawn, twice over. First, it asked a host-side gauge to settle a device-side
    question — the move §5w rules out — and `wait_ms` and `io_host_waits` are both host-side too: `wait_ms` is
    `totalWaitNanos`, the host blocked on a GPU command buffer
-   ([`+DecodeLayers.swift:262`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+DecodeLayers.swift#L262)), and
+   (`+DecodeLayers.swift:262`), and
    `io_host_waits` counts host waits, so the comparison was a category error before it was a forbidden one. Second,
    its expected value was wrong: §5w's wait is **52.803 ms/token**, not ≈0.2, so the test as written would have
    "failed" by predicting a number the campaign had already published, in this same file, four and a half thousand
    lines above it. The device-side instrument is already in the build and already what §5w published:
    `TINYTITAN_KERNEL_STATS=1` feeds `kernelGPUOccupancy()`
-   ([`+Diagnostics.swift:70`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+Diagnostics.swift#L70)) and
-   `kernelGPUGaps()` ([`:102`](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+Diagnostics.swift#L102)).
+   (`+Diagnostics.swift:70`) and
+   `kernelGPUGaps()` (`:102`).
    What genuinely remains open is a re-run of those two lines on today's build: §5w's ledger is from `8c61f14`, and
    two commits have touched `sources/` since — `9c858cd`'s use-count cap and `dcebe75`'s per-link depth knob, both
    off by default, so the shipped arm should be unchanged but has not been re-measured. That is a one-arm run, not an
@@ -6598,7 +6598,7 @@ does, so the band prices an arm the machine already proved profitable rather tha
 filter-then-cap rule, §5ak), `top_m = 4`, 18 001 links. A *slot* is the issue index within one
 L→L+1 link, so "depth d" here means the ring may stage the first d non-resident names of the
 plan — the same axis as the shipped `prefetchDepth`
-([sources/TinyTitan/Runtime/Configuration/RuntimeConfiguration.swift:124](../sources/TinyTitan/Runtime/Configuration/RuntimeConfiguration.swift#L124),
+(`sources/TinyTitan/Runtime/Configuration/RuntimeConfiguration.swift:124`,
 currently 1 at this tier).
 
 | slot | essay precision | essay net ms/tok worst → best | code precision | code net ms/tok worst → best | verdict |
@@ -6762,7 +6762,7 @@ Deviations.
    section's own headline, and is stated as the risk rather than as a caveat.
 5. **The trace's `misses` are post-adoption**, so both arms were run with the ring off on
    purpose (§5ah). The probe still records `next_layer_prediction` because
-   [sources/TinyTitan/Runtime/Inference/RealForwardRunner+CommandBuffers.swift:10](../sources/TinyTitan/Runtime/Inference/RealForwardRunner+CommandBuffers.swift#L10)
+   `sources/TinyTitan/Runtime/Inference/RealForwardRunner+CommandBuffers.swift:10`
    enables it whenever the trace fd is open; `next2_layer_prediction` is empty in all 18 384 rows
    of both captures, as in #194's, because nothing sets the two-layer probe without the ring.
 6. **Swap was carried in, not created by these arms** (7.23 GiB used before the first launch,
@@ -7264,14 +7264,14 @@ touched, and nothing was widened to accommodate a failure.
 ### Sibling audit: every other place a scatter is divided by root n
 
 The screen is new, so the defect class had to be looked for in the files that already had it. Two call sites divide by
-`√n` ([`quant_perplexity_ab.py:100`](../benchmark/quant_perplexity_ab.py#L100),
+`√n` (`quant_perplexity_ab.py:100`,
 [`memory_master.py:534`](../benchmark/memory_master.py#L534)), and only the first is the same shape:
-[`paired()`](../benchmark/quant_perplexity_ab.py#L94) returns `mean, 0.0, math.inf` for a single paired position
-([`:99`](../benchmark/quant_perplexity_ab.py#L99)) and maps a zero `stderr` to `t = inf`
-([`:101`](../benchmark/quant_perplexity_ab.py#L101)) — so one sample, or `n` samples that differ by exactly the same
+`paired()` returns `mean, 0.0, math.inf` for a single paired position
+(`:99`) and maps a zero `stderr` to `t = inf`
+(`:101`) — so one sample, or `n` samples that differ by exactly the same
 amount, prints `±se 0.000000` beside a `t` of `inf`. That is this section's defect, one rule over. It is **half**
 defended already, and that is why it is not bundled here: the row prints its own `n` immediately after the `t`
-([`:147`](../benchmark/quant_perplexity_ab.py#L147), header at [`:139`](../benchmark/quant_perplexity_ab.py#L139)), so
+(`:147`, header at `:139`), so
 the emptiness is disclosed rather than hidden, and the quantity is a per-token-position mean over ~1024 continuous NLLs,
 where `n` identical differences would themselves be the finding. The fix is to print `n/a` where the statistic is not a
 statistic, and it belongs in its own unit with its own failing test, not in this one.
