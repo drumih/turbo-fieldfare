@@ -162,6 +162,33 @@ kernel still writes zeros; a probe placed as the kernel's **first** statement
 `moe_phase1_gate_up_act_u16load` text despite the pipeline resolving that name.
 The harness needs its own minimal kernel test before its GB/s can be trusted.
 
+## The routed-MoE phase-1 arm works again
+
+`logit.metal`-style probes showed the old arm's kernel ran but read a zero blob
+through a non-null pointer. A new arm (`MetalMoEPhase1Probe.swift`) reuses the
+sequence `MoEPhaseOneKernelTests` proves — one blob per slot, the function's own
+argument encoder, `io_status` bound, production function constants — and reports
+a real activation hash:
+
+| kernel | GB/s at 1,000 iterations | acts FNV |
+| --- | ---: | --- |
+| `moe_phase1_gate_up_act_u16load` (16 rows) | 50.4 | a1f729c5 |
+| `..._r16` | 72.3 | a1f729c5 |
+| `..._r8` | 72.9 | a1f729c5 |
+| `..._v2` | 71.6 | a1f729c5 |
+
+The eight-row kernel therefore looked ~45% faster in isolation. Switching the
+engine to it (and dispatching 8 rows × 256 threads) was paired for real, 256
+tokens, three interleaved rounds:
+
+| phase-1 kernel | decode tok/s | busy share |
+| --- | ---: | ---: |
+| 16-row (shipped) | 16.40, 16.47, 16.49 | 61.3–61.6% |
+| 8-row | 16.44, 16.40, 16.43 | 60.6–60.8% |
+
+A wash, so the engine was reverted. Phase 1 is ~2 ms of a 60 ms token; the
+micro-benchmark difference is isolated-kernel occupancy, not token latency.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen

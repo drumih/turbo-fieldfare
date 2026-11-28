@@ -47,6 +47,33 @@ struct TinyTitanBench {
             return
         }
 
+        if kernelName.hasPrefix("moe_phase1") || kernelName.hasPrefix("moe_phase1_") {
+            let shape: (kernel: String, rows: Int, threads: Int)
+            switch kernelName {
+            case "moe_phase1_r8":
+                shape = ("moe_phase1_gate_up_act_u16load_r8", 8, 256)
+            case "moe_phase1_r16", "moe_phase1_xsh8", "moe_phase1_xsh16":
+                shape = ("moe_phase1_gate_up_act_u16load_r16", 16, 512)
+            case "moe_phase1_v2":
+                shape = ("moe_phase1_gate_up_act_u16load_v2", 32, 512)
+            default:
+                shape = ("moe_phase1_gate_up_act_u16load", 16, 512)
+            }
+            let probe = try runPhase1Probe(
+                iterations: iterations, context: context,
+                kernel: shape.kernel, rowsPerThreadgroup: shape.rows,
+                threadsPerThreadgroup: shape.threads)
+            let per = probe.seconds / Double(iterations)
+            let gbps = Double(probe.bytes) / per / 1_000_000_000
+            print(
+                "kernel=\(kernelName) iterations=\(iterations) "
+                    + "total=\(String(format: "%.4f", probe.seconds))s "
+                    + "per_launch=\(String(format: "%.2f", per * 1_000_000))us")
+            print(
+                "bytes/launch=\(probe.bytes) achieved=\(String(format: "%.1f", gbps)) GB/s "
+                    + "acts_fnv=\(String(format: "%08x", probe.actsFNV))")
+            return
+        }
         if kernelName.hasPrefix("moe") {
             try runMoE(kernelName: kernelName, iterations: iterations, context: context)
             return
