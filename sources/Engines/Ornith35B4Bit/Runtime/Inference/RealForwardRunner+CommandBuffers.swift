@@ -30,6 +30,13 @@ extension RealForwardRunner {
         /// reads and the front range landed before the tail.
         let phase1MissCB: MTLCommandBuffer?
         let expertLease: RoutedExpertLease?
+        /// The byid-early phase-1 command buffer, when the arm committed one
+        /// (TT-145 step 2). Error-checked and GPU-traced in the drain; its
+        /// slot reads are FIFO-ordered before `cb`, so no extra wait is owed.
+        let byidEarlyCB: MTLCommandBuffer?
+        /// The pin-first lease of the byid-early early commit, when the early
+        /// path was taken; released with the pending command's own lease.
+        let byidEarlyLease: RoutedExpertLease?
         let storageOperation: RoutedExpertLoadOperation?
         let overlapCompletionClock: CommandCompletionClock?
         let expectedOverlapCompletions: Int

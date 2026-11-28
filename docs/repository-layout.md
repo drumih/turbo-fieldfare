@@ -692,6 +692,13 @@ Preemptive 496–500-line ceiling relief (2026-11-26): thirteen files sitting at
 `+CompressedLoad.swift`; and `RealForwardRunner+DecodeMoE.swift` (`TinyTitan`,
 `Ornith35B4Bit`, `DenseGPU`) → `+DecodeMoEHelpers.swift`.
 
+TT-145 step 2 (2026-11-28) split one more, again as pure code motion:
+`PreadExpertStreamer+Residency.swift` (`Ornith35B4Bit`) → `+Lease.swift` (the
+pin/lease primitives — `pin`, `pinSlots`, `unpin` — 495 → 469), leaving room
+for the byid-early arm's reservation-time publication guards in the residency
+file. The new seam files `PreadExpertStreamer+ByidEarly.swift` and
+`RealForwardRunner+DecodeMoEByidEarly.swift` are new code, not splits.
+
 ## Generated and local files
 `models/`, `.build/`, `.swiftpm/`, `benchmark/mock/`,
 `benchmark/benchmark-results/`, `.qwen/` (the wiki clone), `.claude/` and

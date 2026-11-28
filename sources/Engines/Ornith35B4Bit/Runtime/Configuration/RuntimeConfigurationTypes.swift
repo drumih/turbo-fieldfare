@@ -33,10 +33,22 @@ public enum RuntimeExpertCachePolicy: String, Codable, Sendable {
 /// then computes only the missed experts before the common reduction. `barrier`
 /// preserves the former all-experts-after-I/O path as a correctness/performance
 /// control for A/B measurements.
+///
+/// `byidEarly` (TT-145 step 2, default OFF) commits routed phase 1 through the
+/// expert-id-addressed kernel before the router readback: same queue, FIFO
+/// after `tailCB` settles the ids and the residency classification. It is the
+/// numerics-transparent re-attempt of the schedule `3afb0eba` rejected —
+/// pin-first (a lease covers every slot the frozen address table references
+/// before the commit), residency published at reservation-commit time for the
+/// GPU-ordered staging route (the one deliberate publication-order change the
+/// plan authorizes), and no in-flight rewrite of the reusable routed argument
+/// buffer. A mixed plan, a starved plan or a classification disagreement holds
+/// the layer on the shipped full phase-1.
 public enum RuntimeDecodeExpertExecution: String, Codable, Sendable {
     case hitFixup = "hit-fixup"
     case barrier
     case gpuResidency = "gpu-residency"
+    case byidEarly = "byid-early"
 
     public static func environmentValue(
         _ environment: [String: String] = ProcessInfo.processInfo.environment

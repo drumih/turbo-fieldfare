@@ -85,6 +85,18 @@ final class MoE {
     let phase1U16SpecializedPSO: MTLComputePipelineState
     let phase1SubsetU16PSO: MTLComputePipelineState
     let phase1SubsetU16SpecializedPSO: MTLComputePipelineState
+    /// The expert-id-addressed phase-1 kernel (TT-145 step 2): takes a device
+    /// address table plus the router's id buffer instead of `RoutedBlobs`, so
+    /// a committed dispatch's blob choice does not depend on a host-encoded
+    /// argument buffer. `nil` for non-4-bit routed weights — the kernel is the
+    /// u16load variant only, and the arm that drives it disables itself.
+    let phase1ByidPSO: MTLComputePipelineState?
+    let phase1ByidSpecializedPSO: MTLComputePipelineState?
+    /// The expert-id width `moe_phase1_gate_up_act_u16load_byid` addresses:
+    /// one 8-byte device-address entry per expert id. This constant and
+    /// `kMoEBlobTableEntries` in moe.metal are two halves of one contract and
+    /// must move together; the kernel refuses an id at or above it.
+    static let byidBlobTableEntries = 256
     let phase2ReduceK8PSO: MTLComputePipelineState
     let phase2ReduceK8SpecializedPSO: MTLComputePipelineState
     /// Used when top-k is not 8; the k8 kernels stay the golden path.
@@ -199,6 +211,17 @@ final class MoE {
         self.phase1SubsetU16SpecializedPSO = try context.pipeline(
             phase1SubsetName,
             constants: moeConstants)
+        if routedWeightBits == 4 {
+            self.phase1ByidPSO = try context.pipeline(
+                "moe_phase1_gate_up_act_u16load_byid",
+                constants: activationConstants + weightConstants + ioConstants)
+            self.phase1ByidSpecializedPSO = try context.pipeline(
+                "moe_phase1_gate_up_act_u16load_byid",
+                constants: moeConstants)
+        } else {
+            self.phase1ByidPSO = nil
+            self.phase1ByidSpecializedPSO = nil
+        }
         self.phase2ReduceK8PSO = try context.pipeline(
             phase2Name, constants: weightConstants + ioConstants)
         let phase2KNName =

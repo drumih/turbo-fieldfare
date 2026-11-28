@@ -1,0 +1,290 @@
+{
+ "probe": "inkling2-weight-format",
+ "question": "fp16-copy vs int8-block for the ANE prefill sidecar's dense projections",
+ "date": "2026-11-28",
+ "machine": "macOS-27.2.1-arm64-arm-64bit",
+ "coremltools": "9.0",
+ "numpy": "2.4.6",
+ "layer": 11,
+ "weight_source": "install:inkling-2-mini_GGUF-Q4 resident payload (GGUF Q8_0 blocks)",
+ "weight_payload_sha256": "3ac0c667a61314a7d05d9e01c9405408520c1bac3c518dad5c6178a1d7f0f33b",
+ "int8_emulation": "faithful block-32 single-scale: per block of 32 along the GGML fast axis, scale = max|x|/127 of the fp16 values, round-to-nearest, clip to +/-127 (linear_symmetric blockwise); the real path \u2014 ct.optimize.coreml.linear_quantize_weights blockwise int8 \u2014 is measured end to end in the speed table",
+ "repeats": 25,
+ "host": {
+  "loadavg": [
+   3.4462890625,
+   5.01416015625,
+   4.9931640625
+  ],
+  "model_process_pgrep_clean": true
+ },
+ "fidelity_per_tensor": [
+  {
+   "tensor": "blk.11.attn_q.weight",
+   "rows": 3072,
+   "columns": 2304,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.0002061696141026914,
+    "gemm_rel_error_T256": 0.0002061303675873205
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.0001976800267584622,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.0001974757615244016,
+    "stored_codes_reproduced": true
+   }
+  },
+  {
+   "tensor": "blk.11.attn_k.weight",
+   "rows": 1024,
+   "columns": 2304,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.00020622335432562977,
+    "gemm_rel_error_T256": 0.00020584721642080694
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.00019885825167875737,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.00019876215083058923,
+    "stored_codes_reproduced": true
+   }
+  },
+  {
+   "tensor": "blk.11.attn_v.weight",
+   "rows": 1024,
+   "columns": 2304,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.00020627313642762601,
+    "gemm_rel_error_T256": 0.00020617616246454418
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.0001997947838390246,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.00020053748448845,
+    "stored_codes_reproduced": true
+   }
+  },
+  {
+   "tensor": "blk.11.attn_gate.weight",
+   "rows": 3072,
+   "columns": 2304,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.00020605225290637463,
+    "gemm_rel_error_T256": 0.00020682542526628822
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.00019745762983802706,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.0001982573448913172,
+    "stored_codes_reproduced": true
+   }
+  },
+  {
+   "tensor": "blk.11.attn_rel.weight",
+   "rows": 384,
+   "columns": 2304,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.00020615779794752598,
+    "gemm_rel_error_T256": 0.00020610085630323738
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.00020186188339721411,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.00020256823336239904,
+    "stored_codes_reproduced": true
+   }
+  },
+  {
+   "tensor": "blk.11.attn_output.weight",
+   "rows": 2304,
+   "columns": 3072,
+   "gguf_type": "Q8_0",
+   "fp16_cast": {
+    "weight_rel_error": 0.00020645782933570445,
+    "gemm_rel_error_T256": 0.00020658828725572675
+   },
+   "int8_block_emulated": {
+    "weight_rel_error": 0.00020663208852056414,
+    "weight_rel_error_fp16_scales": 0.0,
+    "gemm_rel_error_T256": 0.0002065039298031479,
+    "stored_codes_reproduced": true
+   }
+  }
+ ],
+ "size": {
+  "per_layer_elements": 26836992,
+  "fp16_bytes_per_layer": 53673984,
+  "int8_block_bytes_per_layer": 28514304,
+  "bytes_per_element": {
+   "fp16": 2.0,
+   "int8_block": 1.0625
+  },
+  "stored_layers": 24,
+  "fp16_mb_24_layers": 1228.5,
+  "int8_block_mb_24_layers": 652.640625,
+  "size_ratio_int8_over_fp16": 0.53125
+ },
+ "speed": [
+  {
+   "stage": "qkv_gate_rel",
+   "tokens": 256,
+   "rows": 8576,
+   "columns": 2304,
+   "fp16": {
+    "ane_op_fraction": 1.0,
+    "package_mb": 37.705878257751465,
+    "ane": {
+     "ms": 1.309207989834249,
+     "tflops": 7.727314014697398,
+     "rel_error": 0.00041744994814507663
+    },
+    "gpu": {
+     "ms": 5.695833009667695,
+     "tflops": 1.7761513076013136,
+     "rel_error": 0.0002929742040578276
+    }
+   },
+   "int8_block": {
+    "ane_op_fraction": 0.0,
+    "package_mb": 20.03990077972412,
+    "ane": {
+     "ms": 6.333375000394881,
+     "tflops": 1.5973570564460866,
+     "rel_error": 0.004973906092345715
+    },
+    "gpu": {
+     "ms": 6.663625012151897,
+     "tflops": 1.518191859468546,
+     "rel_error": 0.0002929742040578276
+    }
+   }
+  },
+  {
+   "stage": "qkv_gate_rel",
+   "tokens": 512,
+   "rows": 8576,
+   "columns": 2304,
+   "fp16": {
+    "ane_op_fraction": 1.0,
+    "package_mb": 37.705878257751465,
+    "ane": {
+     "ms": 4.5055829687044024,
+     "tflops": 4.490722429603415,
+     "rel_error": 0.00041843217331916094
+    },
+    "gpu": {
+     "ms": 10.387749993242323,
+     "tflops": 1.9478060705314089,
+     "rel_error": 0.00029337606974877417
+    }
+   },
+   "int8_block": {
+    "ane_op_fraction": 0.0,
+    "package_mb": 20.03990077972412,
+    "ane": {
+     "ms": 10.14899997971952,
+     "tflops": 1.9936272082403899,
+     "rel_error": 0.004966702777892351
+    },
+    "gpu": {
+     "ms": 10.313833015970886,
+     "tflops": 1.9617655690826936,
+     "rel_error": 0.00029337606974877417
+    }
+   }
+  },
+  {
+   "stage": "attn_output",
+   "tokens": 256,
+   "rows": 2304,
+   "columns": 3072,
+   "fp16": {
+    "ane_op_fraction": 1.0,
+    "package_mb": 13.506415367126465,
+    "ane": {
+     "ms": 0.8211659733206034,
+     "tflops": 4.413089160703872,
+     "rel_error": 0.0004353091644588858
+    },
+    "gpu": {
+     "ms": 2.996083931066096,
+     "tflops": 1.2095384306241768,
+     "rel_error": 0.0002930032496806234
+    }
+   },
+   "int8_block": {
+    "ane_op_fraction": 0.0,
+    "package_mb": 7.178328514099121,
+    "ane": {
+     "ms": 1.7777499742805958,
+     "tflops": 2.0384636244849217,
+     "rel_error": 0.005764857865869999
+    },
+    "gpu": {
+     "ms": 3.01741692237556,
+     "tflops": 1.200987052577071,
+     "rel_error": 0.0002930032496806234
+    }
+   }
+  },
+  {
+   "stage": "attn_output",
+   "tokens": 512,
+   "rows": 2304,
+   "columns": 3072,
+   "fp16": {
+    "ane_op_fraction": 1.0,
+    "package_mb": 13.506415367126465,
+    "ane": {
+     "ms": 1.7768340185284615,
+     "tflops": 4.079028899954565,
+     "rel_error": 0.0004353883268777281
+    },
+    "gpu": {
+     "ms": 3.893582965247333,
+     "tflops": 1.861462148537934,
+     "rel_error": 0.0002926803135778755
+    }
+   },
+   "int8_block": {
+    "ane_op_fraction": 0.0,
+    "package_mb": 7.178328514099121,
+    "ane": {
+     "ms": 3.4407080383971334,
+     "tflops": 2.1064726303765067,
+     "rel_error": 0.005730027332901955
+    },
+    "gpu": {
+     "ms": 4.024917026981711,
+     "tflops": 1.8007221672927503,
+     "rel_error": 0.0002926803135778755
+    }
+   }
+  }
+ ],
+ "gates": {
+  "fp16_class_ceiling": 0.0004,
+  "int8_vs_fp16_factor": 2.0,
+  "speed_tolerance": 1.1,
+  "fp16_max_rel_error": 0.0004353883268777281,
+  "int8_max_rel_error": 0.005764857865869999,
+  "fp16_in_class": false,
+  "int8_within_factor_of_fp16": false,
+  "int8_in_class": false,
+  "int8_ane_speed_ratio_max": 4.837562136476659,
+  "int8_ane_speed_ok": false,
+  "stored_codes_reproduced_by_requantization": true,
+  "without_further_rounding": false
+ },
+ "decision": {
+  "format": "fp16-copy",
+  "fidelity_margin_int8_over_fp16": 13.240726748948802,
+  "size_ratio_int8_over_fp16": 0.53125,
+  "speed_margin_int8_over_fp16_ane": 4.837562136476659
+ }
+}

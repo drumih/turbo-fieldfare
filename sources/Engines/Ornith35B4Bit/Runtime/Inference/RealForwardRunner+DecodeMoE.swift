@@ -26,6 +26,7 @@ extension RealForwardRunner {
         sharedCB: MTLCommandBuffer,
         overlapCompletionClock: CommandCompletionClock?,
         pending pendingRoutedCommand: inout PendingRoutedCommand?,
+        byidEarly: ByidEarlyCommit?,
         bodyStart tBodyStart: UInt64,
         cb1Start tCb1Start: UInt64,
         waitMark tWait: UInt64,
@@ -59,11 +60,28 @@ extension RealForwardRunner {
             ? try model.routedExpertResidentIDs(layer: L) : []
         let readyPrefetches = predictivePrefetch?.readyBuffers(layer: L, experts: experts) ?? [:]
         let cachePlanStarted = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        let plannedFetch =
-            canUsePlannedFetch
-            ? try model.planRoutedExperts(
-                layer: L, experts: experts, prefetched: readyPrefetches)
-            : nil
+        // TT-145 step 2: the byid-early arm's early lease pins every resident
+        // slot before the readback, so a plan that needs an eviction starves
+        // (`makeExpertCachePlan` returns nil and `planExpertsCached` turns
+        // that into `expertCacheUnplaceable`). The early acts are discarded on
+        // any mixed layer anyway, so a starved plan is answered by releasing
+        // the lease and planning again — the shipped flow then runs from the
+        // re-plan, and the fallback fetch below can never inherit the pins.
+        // Outside the arm this is the shipped planning call, unchanged.
+        var plannedFetch: RoutedExpertFetchPlan?
+        if canUsePlannedFetch {
+            do {
+                plannedFetch = try model.planRoutedExperts(
+                    layer: L, experts: experts, prefetched: readyPrefetches)
+            } catch ModelError.expertCacheUnplaceable where byidEarly != nil {
+                if let early = byidEarly {
+                    try waitForCompletion(early.cb)
+                    early.releaseLeaseOnce()
+                }
+                plannedFetch = try model.planRoutedExperts(
+                    layer: L, experts: experts, prefetched: readyPrefetches)
+            }
+        }
         totalCachePlanNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - cachePlanStarted
         if !readyPrefetches.isEmpty {
             predictivePrefetch?.consume(layer: L, experts: Set(readyPrefetches.keys))
@@ -80,6 +98,41 @@ extension RealForwardRunner {
             next2LayerPrediction: lastPredictedNext2Layer,
             nextLayerWeights: predictedNextLayerWeights)
         let expertLease = try plannedFetch.map { try model.pinRoutedExperts(for: $0) }
+        // TT-145 step 2, publication at reservation: when the arm is active
+        // and the plan's miss bytes will land through the GPU-ordered staging
+        // blit, publish those slots resident now instead of at the staging
+        // finalize — so the NEXT layer's freeze, classification and plan see
+        // them consistently, with the blit FIFO-ordered before their readers.
+        // Everything else keeps the shipped publication order.
+        if byidEarly != nil, let plan = plannedFetch {
+            model.publishRoutedExpertResidentAtReservation(
+                plan: plan,
+                stagedGPUOrdered: expertIOSynchronization == .event
+                    && model.routedExpertStagedGPUOrdering(layer: L))
+        }
+        // The byid-early decision: the early acts are consumed only when the
+        // plan is all-hit AND the fail-closed classification guard passes. Any
+        // mixed plan, starved plan or guard refusal holds the layer on the
+        // shipped flow — whose kernels overwrite every early act (FIFO) — and
+        // releases the early lease BEFORE the fallback fetch, so the pins
+        // cannot starve it.
+        var earlyPath = false
+        if let byidEarly {
+            if let plan = plannedFetch, plan.misses.isEmpty,
+                ProcessInfo.processInfo.environment["TT145_BISECT_DISCARD_EARLY"] == nil
+            {
+                if byidEarlyGuardPasses(plan: plan) {
+                    earlyPath = true
+                    byidEarlyState.earlyLayers &+= 1
+                } else {
+                    byidEarlyState.guardRefusals &+= 1
+                    byidEarly.releaseLeaseOnce()
+                }
+            } else {
+                byidEarlyState.fallbackLayers &+= 1
+                byidEarly.releaseLeaseOnce()
+            }
+        }
         // v4.2 Phase B: once slots and generations are reserved and pinned,
         // submit real storage immediately. Hit partitioning, argument binding,
         // and command encoding below now overlap the reader queue.
@@ -114,6 +167,10 @@ extension RealForwardRunner {
                     expertLease?.release()
                 }
             }
+            // The byid-early lease: released here on any path that did not
+            // hand it to the pending command (no-op once released — see
+            // `ByidEarlyCommit`).
+            byidEarly?.releaseLeaseOnce()
         }
         var phase1HitSplitArgBuf: MTLBuffer?
         decodeHitSplitRoutedBufsScratch.removeAll(keepingCapacity: true)
@@ -121,13 +178,18 @@ extension RealForwardRunner {
         decodeHitSlotsScratch.removeAll(keepingCapacity: true)
         decodeMissSlotsScratch.removeAll(keepingCapacity: true)
 
-        if let plan = plannedFetch,
+        if let plan = plannedFetch, !earlyPath,
             decodeExpertExecution == .hitFixup
                 || decodeExpertExecution == .gpuResidency
+                || decodeExpertExecution == .byidEarly
         {
             if decodeExpertExecution == .gpuResidency {
                 try classifyGPUResidencyForDecode(plan: plan)
             } else {
+                // The byid-early fallback partitions from the plan (the
+                // shipped CPU partition), so the shipped hit+fixup flow — the
+                // schedule the rejection bisection proved byte-identical to
+                // the default — runs verbatim and overwrites the early acts.
                 DecodeExpertPartition.populate(
                     topK: cfg.topKExperts,
                     missIndices: plan.misses,
@@ -347,17 +409,22 @@ extension RealForwardRunner {
             // With an early miss fixup, phase 1 (hit subset and miss fixup)
             // is already committed and running; this buffer carries phase 2
             // and the tail only. Same-queue FIFO order puts it after the
-            // fixup commit.
-            try encodeDecodeRoutedPhase1Full(
-                routedCB,
-                argBuf: argBuf,
-                routedBufs: routedBufs,
-                routedOffsets: routedOffsets,
-                d: D,
-                f: FmoE,
-                topK: topK,
-                ioStatus: ioStatus?.0,
-                ioStatusOffset: ioStatus?.1 ?? 0)
+            // fixup commit. The byid-early early path is the same shape: the
+            // early byid dispatch committed before the readback already wrote
+            // every act slot (all-hit, guard-passed), so this buffer carries
+            // phase 2 and the tail only.
+            if !earlyPath {
+                try encodeDecodeRoutedPhase1Full(
+                    routedCB,
+                    argBuf: argBuf,
+                    routedBufs: routedBufs,
+                    routedOffsets: routedOffsets,
+                    d: D,
+                    f: FmoE,
+                    topK: topK,
+                    ioStatus: ioStatus?.0,
+                    ioStatusOffset: ioStatus?.1 ?? 0)
+            }
         }
         try moe.encodeRoutedPersistentPhase2Reduce(
             commandBuffer: routedCB,
@@ -394,11 +461,14 @@ extension RealForwardRunner {
             phase1HitCB: phase1HitCB,
             phase1MissCB: phase1MissCB,
             expertLease: expertLease,
+            byidEarlyCB: byidEarly?.cb,
+            byidEarlyLease: earlyPath
+                ? byidEarly.map { $0.takeLeaseForPending() } : nil,
             storageOperation: eventLoad,
             overlapCompletionClock: eventLoad == nil ? nil : overlapCompletionClock,
             expectedOverlapCompletions: expectedOverlapCompletions,
             kernelRole:
-                phase1MissCB != nil
+                earlyPath || phase1MissCB != nil
                 ? "moe_phase2_routed"
                 : splitArgBuf == nil
                     ? "moe_phase1_2_routed"

@@ -57,6 +57,73 @@ extension MoE {
         encoder.endEncoding()
     }
 
+    /// The expert-id-addressed phase-1 dispatch (TT-145 step 2): the blob for
+    /// each routed rank comes from a frozen per-layer device address table
+    /// (`expertIds` names the expert, the table holds one device address per
+    /// expert id), so the dispatch carries no `RoutedBlobs` argument buffer and
+    /// the host can commit it before the router readback without rewriting
+    /// `reusableRoutedArgBuffer` in flight. Arithmetic is the full kernel's,
+    /// pinned byte-identical by `MoEPhase1ProbeTests`.
+    ///
+    /// The kernel follows raw device addresses out of the table, so every
+    /// buffer those addresses point into — the referenced slot buffers and the
+    /// dummy the non-resident entries share — is registered for the dispatch.
+    func encodeRoutedPersistentPhase1Byid(
+        commandBuffer: MTLCommandBuffer,
+        blobTable: MTLBuffer,
+        referencedSlotBuffers: [MTLBuffer],
+        dummyBuffer: MTLBuffer,
+        routedOffsets: MoEExpertOffsets,
+        expertIds: MTLBuffer,
+        x: MTLBuffer,
+        acts: MTLBuffer,
+        d: UInt32,
+        f: UInt32,
+        topK: UInt32,
+        ioStatus: MTLBuffer? = nil,
+        ioStatusOffset: Int = 0
+    ) throws {
+        guard
+            let byidPSO = useRealDecodeConstants(d: d, f: f)
+                ? phase1ByidSpecializedPSO : phase1ByidPSO
+        else {
+            throw ModelError.internalInconsistency(
+                detail: "the byid phase-1 kernel exists only for 4-bit routed weights")
+        }
+        precondition(
+            blobTable.length >= Self.byidBlobTableEntries * MemoryLayout<UInt64>.stride,
+            "the byid address table must hold \(Self.byidBlobTableEntries) entries")
+        var dimension = d
+        var intermediate = f
+        var expertCount = topK
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            throw MetalError.commandEncoderFailed
+        }
+        encoder.setComputePipelineState(byidPSO)
+        encoder.setBuffer(blobTable, offset: 0, index: 0)
+        var offsets = routedOffsets
+        encoder.setBytes(&offsets, length: MemoryLayout<MoEExpertOffsets>.stride, index: 1)
+        encoder.setBuffer(expertIds, offset: 0, index: 2)
+        encoder.setBuffer(x, offset: 0, index: 3)
+        encoder.setBuffer(acts, offset: 0, index: 4)
+        encoder.setBytes(&dimension, length: MemoryLayout<UInt32>.stride, index: 5)
+        encoder.setBytes(&intermediate, length: MemoryLayout<UInt32>.stride, index: 6)
+        encoder.setBytes(&expertCount, length: MemoryLayout<UInt32>.stride, index: 7)
+        encoder.setBuffer(
+            ioStatus ?? alwaysReadyIOStatus,
+            offset: ioStatus == nil ? 0 : ioStatusOffset,
+            index: 8)
+        encoder.useResource(blobTable, usage: .read)
+        encoder.useResource(expertIds, usage: .read)
+        for buffer in referencedSlotBuffers { encoder.useResource(buffer, usage: .read) }
+        encoder.useResource(dummyBuffer, usage: .read)
+        // Same 16-rows-per-threadgroup dispatch as the full kernel.
+        encoder.dispatchThreadgroups(
+            MTLSize(width: (Int(topK * f) + 15) / 16, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 512, height: 1, depth: 1))
+        encoder.endEncoding()
+    }
+
     func encodeRoutedPersistentPhase1SubsetU16Load(
         commandBuffer: MTLCommandBuffer,
         routedArgBuffer: MTLBuffer,

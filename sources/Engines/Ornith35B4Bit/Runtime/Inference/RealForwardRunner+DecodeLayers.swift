@@ -22,6 +22,11 @@ extension RealForwardRunner {
         pendingRoutedCommand initialPending: PendingRoutedCommand?
     ) async throws -> PendingRoutedCommand? {
         var pendingRoutedCommand = initialPending
+        // The byid-early arm's early commit while its lease is still owned by
+        // this loop (TT-145 step 2): handed to the routed stage with the layer
+        // call below, released by the catch when a wait in between throws, so
+        // a failed generation can never leave pins held forever.
+        var outstandingByidEarly: ByidEarlyCommit?
         do {
             for L in 0..<cfg.numLayers {
                 // Dumping drains the previous layer's routed command first. The
@@ -69,7 +74,9 @@ extension RealForwardRunner {
                     (!denseFFN && Self.probe2TraceEnabled && L + 2 < cfg.numLayers)
                     ? try model.router(layer: L + 2) : nil
                 let residencyResources =
-                    (!denseFFN && decodeExpertExecution == .gpuResidency)
+                    (!denseFFN
+                        && (decodeExpertExecution == .gpuResidency
+                            || decodeExpertExecution == .byidEarly))
                     ? try model.routedExpertResidency(layer: L) : nil
                 let perExpertScale: (buffer: any MTLBuffer, offset: Int) =
                     (try requireOnesPerExpertScale(), 0)
@@ -222,6 +229,18 @@ extension RealForwardRunner {
                 let sharedCB = try encodeAndCommitSharedExpert(
                     layer: L,
                     completionClock: overlapCompletionClock)
+                // TT-145 step 2: the byid-early arm commits phase 1 through the
+                // expert-id-addressed kernel before the readback — same queue,
+                // FIFO after tailCB settles the ids and the residency
+                // classification. Pin-first (the lease covers every slot the
+                // frozen address table references) and the table freeze both
+                // precede the commit; every publication below keeps the
+                // shipped relative order.
+                var byidEarlyCommit: ByidEarlyCommit?
+                if decodeExpertExecution == .byidEarly, !denseFFN {
+                    byidEarlyCommit = try encodeByidEarlyPhase1(layer: L)
+                    outstandingByidEarly = byidEarlyCommit
+                }
                 let tWait = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 try waitForCompletion(tailCB)
                 // After the tail wait every attention-side buffer is settled and
@@ -338,11 +357,13 @@ extension RealForwardRunner {
                         sharedCB: sharedCB,
                         overlapCompletionClock: overlapCompletionClock,
                         pending: &pendingRoutedCommand,
+                        byidEarly: byidEarlyCommit,
                         bodyStart: tBodyStart, cb1Start: tCb1Start,
                         waitMark: tWait, waitNanos: waitNanos,
                         previousRoutedMicros: prevRoutedUs,
                         predictedNextLayer: predictedNextLayer,
                         predictedNextLayerWeights: predictedNextLayerWeights)
+                    outstandingByidEarly = nil
                 }
                 if L == 0, faultDecodeAfterLayerZero {
                     throw MetalError.invalidState(
@@ -357,6 +378,9 @@ extension RealForwardRunner {
                 try? finishPendingRoutedCommand(pending, waitIfNeeded: true)
                 noteDecodeFailureDrain()
             }
+            // An early commit whose lease never reached the pending command
+            // releases here, so the pins cannot outlive the failure.
+            outstandingByidEarly?.releaseLeaseOnce()
             throw error
         }
         return pendingRoutedCommand

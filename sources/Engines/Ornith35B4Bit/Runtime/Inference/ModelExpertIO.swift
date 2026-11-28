@@ -201,6 +201,44 @@ extension Model {
         return RoutedExpertLease(cacheLease: try streamer.pin(plan.cachePlan))
     }
 
+    /// TT-145 step 2: pins every currently-resident slot of the layer and
+    /// freezes the expert-id → device-address table from the same state, under
+    /// one lease. The `byid-early` arm's early commit runs against exactly
+    /// these slots; the lease is the pin-generation guard against the
+    /// readback-driven planning that follows.
+    func pinAndFreezeByidEarlyAddressTable(
+        layer: Int,
+        into table: MTLBuffer,
+        dummyAddress: UInt64,
+        tableEntries: Int
+    ) throws -> (lease: RoutedExpertLease, slotBuffers: [MTLBuffer]) {
+        let streamer = try openStreamer(for: layer)
+        let pinned = try streamer.pinAndFreezeAddressTable(
+            into: table, dummyAddress: dummyAddress, tableEntries: tableEntries)
+        return (RoutedExpertLease(cacheLease: pinned.lease), pinned.slotBuffers)
+    }
+
+    /// Whether this layer's event-driven miss reads land through the
+    /// GPU-ordered staging blit — the only route allowed to publish residency
+    /// at reservation time (TT-145 step 2).
+    func routedExpertStagedGPUOrdering(layer: Int) -> Bool {
+        guard let streamer = try? openStreamer(for: layer) else { return false }
+        return streamer.gpuOrderedStagingForEventDrivenReads
+    }
+
+    /// TT-145 step 2's authorized publication-order change: publish the plan's
+    /// miss slots resident at reservation-commit time when the bytes will land
+    /// through the GPU-ordered staging blit. No-op on the CPU/MTLIO routes and
+    /// outside the `byid-early` arm (the caller gates it).
+    func publishRoutedExpertResidentAtReservation(
+        plan: RoutedExpertFetchPlan,
+        stagedGPUOrdered: Bool
+    ) {
+        guard let streamer = try? openStreamer(for: plan.layer) else { return }
+        streamer.publishPlanMissesResidentAtReservation(
+            plan.cachePlan, stagedGPUOrdered: stagedGPUOrdered)
+    }
+
     public func adviseRoutedExperts(plan: RoutedExpertFetchPlan) throws -> ExpertIOAdviceResult {
         let streamer = try openStreamer(for: plan.layer)
         return streamer.adviseExpertCachePlanMisses(plan.cachePlan)

@@ -258,6 +258,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
     let useFusedGreedyHead: Bool
     let prefillAttentionPath: RuntimePrefillAttentionPath
     let decodeExpertExecution: RuntimeDecodeExpertExecution
+    var byidEarlyState = ByidEarlyRunnerState()
     let expertIOSynchronization: RuntimeExpertIOSynchronization
     let expertIOSubmission: RuntimeExpertIOSubmission
     let expertIOBackend: ExpertIOBackend

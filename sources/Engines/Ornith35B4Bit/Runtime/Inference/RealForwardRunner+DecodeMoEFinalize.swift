@@ -13,7 +13,10 @@ extension RealForwardRunner {
         _ pending: PendingRoutedCommand,
         waitIfNeeded: Bool
     ) throws {
-        defer { pending.expertLease?.release() }
+        defer {
+            pending.expertLease?.release()
+            pending.byidEarlyLease?.release()
+        }
         // A staged Metal-I/O batch owns its source buffers until the compute
         // command has completed. If any command/error path exits early, leave
         // the cache entries empty rather than retaining a LOADING slot.
@@ -79,6 +82,16 @@ extension RealForwardRunner {
                     detail: "routed early phase-1 miss fixup command buffer: \(err)")
             }
             recordKernelGPU(role: "moe_phase1_miss_fixup", phase1MissCB)
+        }
+        if let byidEarlyCB = pending.byidEarlyCB {
+            // The early byid dispatch is FIFO-ordered before `pending.cb`, so
+            // it has completed by this drain on both the waited and the
+            // error-checked path; only its status is consumed here.
+            if let err = byidEarlyCB.error {
+                throw ModelError.commandBufferFailed(
+                    detail: "byid-early phase-1 command buffer: \(err)")
+            }
+            recordKernelGPU(role: "moe_phase1_byid_early", byidEarlyCB)
         }
         if let sharedCB = pending.sharedCB {
             recordKernelGPU(role: "shared_expert", sharedCB)

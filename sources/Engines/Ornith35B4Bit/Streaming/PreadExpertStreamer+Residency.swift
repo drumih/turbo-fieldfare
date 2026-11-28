@@ -191,74 +191,8 @@ extension PreadExpertStreamer {
         return slotLastUse[lhs] < slotLastUse[rhs]
     }
 
-    /// Pins a plan's slots against eviction until the returned lease releases.
-    ///
-    /// A thin wrapper over `pinSlots(slots:generations:experts:)`: the plan
-    /// shape is what most callers hold, the raw primitive is what the TT-145
-    /// redesign needs. Validation and lease construction are identical.
-    func pin(_ plan: ExpertCachePlan) throws -> ExpertCacheLease {
-        guard plan.assignedSlots.count == plan.experts.count,
-            plan.assignedGenerations.count == plan.experts.count
-        else {
-            throw ModelError.internalInconsistency(
-                detail: "cannot pin an incomplete expert-cache plan")
-        }
-        return try pinSlots(
-            slots: plan.assignedSlots,
-            generations: plan.assignedGenerations,
-            experts: plan.experts)
-    }
-
-    /// Pins raw slots+generations to a lease without a plan object.
-    ///
-    /// TT-145 step 1. The lease is taken post-readback today
-    /// (`ModelExpertIO.swift`, `streamer.pin(plan.cachePlan)`), but the decode
-    /// redesign commits phase 1 *before* the router readback, against the
-    /// stale plan's slots — so the lease must be taken before a fresh plan
-    /// exists. This is `pin(_ plan:)`'s validation on raw lists — slot in
-    /// range, generation matches, expert matches, slot not empty, counts
-    /// incremented only after every entry validated — so a committed command
-    /// buffer's readers are covered by the pin-generation guard and a
-    /// readback-driven eviction cannot mutate a slot an in-flight phase-1
-    /// reads.
-    func pinSlots(
-        slots: [Int],
-        generations: [UInt64],
-        experts: [Int]
-    ) throws -> ExpertCacheLease {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-        guard slots.count == generations.count, slots.count == experts.count else {
-            throw ModelError.internalInconsistency(
-                detail: "cannot pin mismatched slot, generation and expert lists")
-        }
-        for index in slots.indices {
-            let slot = slots[index]
-            guard slot >= 0, slot < slotCount,
-                slotGeneration[slot] == generations[index],
-                slotExpert[slot] == experts[index],
-                slotState[slot] != .empty
-            else {
-                throw ModelError.internalInconsistency(
-                    detail: "expert-cache plan became stale before GPU pin")
-            }
-        }
-        for slot in slots { slotPinCount[slot] &+= 1 }
-        return ExpertCacheLease(
-            streamer: self,
-            slots: slots,
-            generations: generations)
-    }
-
-    func unpin(slots: [Int], generations: [UInt64]) {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-        for (slot, generation) in zip(slots, generations)
-        where slot >= 0 && slot < slotCount && slotGeneration[slot] == generation {
-            precondition(slotPinCount[slot] > 0, "expert-cache slot pin underflow")
-            slotPinCount[slot] -= 1
-        }
-    }
+    // The pin/lease primitives (`pin`, `pinSlots`, `unpin`) live in
+    // `PreadExpertStreamer+Lease.swift` (2026-11-28 split, pure code motion).
 
     public func statistics() -> ExpertStreamingStatistics {
         cacheLock.lock()
@@ -309,8 +243,15 @@ extension PreadExpertStreamer {
         }
         for index in plan.misses {
             let slot = plan.assignedSlots[index]
+            // The `byid-early` arm publishes staged misses resident at
+            // reservation time (TT-145 step 2), so a failed plan can still
+            // carry resident slots. The generation+expert match proves the
+            // slot holds exactly this plan's expert at this plan's generation
+            // — no later plan has claimed it — so resetting either state is
+            // correct, and on the shipped path (finalize-time publication)
+            // the resident clause never fires.
             if slotGeneration[slot] == plan.assignedGenerations[index],
-                slotState[slot] == .loading
+                slotState[slot] == .loading || slotState[slot] == .resident
             {
                 slotState[slot] = .empty
                 slotExpert[slot] = -1
@@ -357,6 +298,12 @@ extension PreadExpertStreamer {
     /// Clears a staged load if its event-gated transfer command fails. This is
     /// intentionally separate from `finishPlanExecution`: I/O may have
     /// succeeded and been accounted for, while the GPU copy did not complete.
+    ///
+    /// The `resident` clause covers the `byid-early` arm's reservation-time
+    /// publication (TT-145 step 2): a generation+expert match proves the slot
+    /// still holds this plan's expert, so a failed transfer resets it too. On
+    /// the shipped path the staged slots stay loading until the finalize, so
+    /// the clause never fires there.
     func failStagedMetalPlan(_ plan: ExpertCachePlan) {
         cacheLock.lock()
         defer { cacheLock.unlock() }
@@ -364,7 +311,7 @@ extension PreadExpertStreamer {
             let slot = plan.assignedSlots[index]
             guard slot >= 0, slot < slotCount,
                 slotGeneration[slot] == plan.assignedGenerations[index],
-                slotState[slot] == .loading
+                slotState[slot] == .loading || slotState[slot] == .resident
             else { continue }
             slotState[slot] = .empty
             slotExpert[slot] = -1
