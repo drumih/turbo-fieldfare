@@ -8,19 +8,18 @@
 [![Views (14d)](.github/badges/views.svg)](https://github.com/Pummelchen/TinyTitan)
 [![Last Commit](.github/badges/last-commit.svg)](https://github.com/Pummelchen/TinyTitan/commits/main)
 
-# TinyTitan — Project Update & End of Development
+# TinyTitan — Project Update & Long-Term Support
 
 For several months, **TinyTitan** has consistently outperformed
 established LLM inference engines such as `llama.cpp` by **20–25%**
 on Apple Silicon.
 
 Due to the significant resources required to maintain this performance
-advantage, TinyTitan will narrow its focus to three LLMs for its
-remaining development:
+advantage, TinyTitan will narrow its focus to its current LLM
+installations for long-term support:
 
 - **Inkling 2 Mini** — Original and Unsloth weights
 - **Ornith 1.5 35B A3B**
-- **Qwen 4 Flash**
 
 ## Future Development
 
@@ -29,11 +28,13 @@ Future development resources will be redirected towards:
 - **[TinyTitan Datacenter](https://github.com/Pummelchen/TinyTitan-Datacenter)**
 - **[XAIOS](https://github.com/Pummelchen/XAIOS)** — Our flagship project
 
-## End of Development
+## Long-Term Support
 
 > [!IMPORTANT]
-> **TinyTitan v7.5** will mark the final release and the official
-> end of the TinyTitan project.
+> **TinyTitan v7.5** will be a **long-term support (LTS) release**. No new
+> features or LLM models are planned. New models will be accepted only through
+> a **fully working pull request** using the
+> [LLM plugin specification](docs/plugin-api-v1.md).
 
 ## Benchmarks
 
