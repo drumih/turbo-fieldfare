@@ -41,6 +41,18 @@ Future development resources will be redirected towards:
 
 ## Benchmarks
 
+### v7.5 (LTS) results
+
+Measured on a base 8-core M3 MacBook Pro with 24 GB (`--ram-budget 14G`, 256 greedy tokens after warm-up, prompt `"difference swift vs c++ in detail"`):
+
+| Model | Quantization | Configuration | GPU | Terminal-Bench 2.x | Terminal-Bench 4.0 |
+| --- | --- | --- | ---: | ---: | ---: |
+| Ornith 1.5 35B-A3B | 4-bit | `--ram-budget 14G --max-context 32768 --kv-bits 8` (160 slots) | **17.0 tok/s** | 68% (2.1) | NA |
+| Inkling 2 Mini 26B-A5B | UD-Q4_K_XL (Unsloth) | `--ram-budget 14G --max-context 16384 --kv-bits 4` (100 slots) | **12.9 tok/s** | 72% (2.1) | 5.6% |
+| Inkling 2 Mini 26B-A5B | Original (NVFP4/MXFP8) | `--ram-budget 14G --max-context 16384 --kv-bits 4` (84 slots) | **9.1 tok/s** | 72% (2.1) | 5.6% |
+
+### 6.x results
+
 Peak decode on a base 8-core M3 MacBook Pro with 24 GB, after a warm-up pass.
 
 | Model | Quantization | GPU | CPU | Terminal-Bench 2.x | Terminal-Bench 4.0 |
