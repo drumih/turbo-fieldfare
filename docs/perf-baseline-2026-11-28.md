@@ -246,6 +246,51 @@ byte:
 Identical hash, identical bandwidth: the extra 8-byte table load per row is
 free inside the kernel. `MoEPhase1ProbeTests` pins both properties.
 
+## The resident pre-encode: built, measured, rejected
+
+The plan's remaining lever was to commit routed phase 1 *before* the router
+readback, so an all-resident layer never waits for the host. It was built and
+measured (AUD-0126), and it loses. The three things worth keeping are the
+measurements.
+
+**1. A `bytesNoCopy` buffer's `gpuAddress` is not a usable device pointer.**
+The expert streamer wraps each slot as
+`device.makeBuffer(bytesNoCopy: posix_memalign(...), .storageModeShared)`.
+A kernel that follows such an address read back zeros while the CPU saw real
+bytes: a synthetic expert laid out exactly as production (`MoEPhaseOneKernelTests`
+layout) produced `act = 0` at every resident position, and a probe of
+`base[0] + gate + up` returned 0 with a base address that matched the plan's
+own `buffer.gpuAddress + offset` **exactly**. A focused test repeating the read
+through a table of `gpuAddress` values for wrapped buffers also read zero, while
+the same kernel reading a `makeBuffer(length:)` blob produced the shipped
+activation hash. So a resident-routed kernel has to be handed one *bound* buffer
+plus slot offsets, not absolute addresses.
+
+**2. That is buildable — the pool is one buffer away — and it still loses.**
+Slots were pooled into one allocation and one buffer (`slotBufferOffsets[slot] =
+slot * allocationSize`, base 2 MiB aligned, per-slot offsets page aligned), with
+the kernel binding the pool and computing `pool + offsets[residency[e].slot]`.
+Golden identity holds, and the pooled layout alone is neutral (16.39/16.41/16.37
+against 16.18/16.42/16.49 before it). With phase 1 committed *after* the router
+readback the pre-encode is a straight loss:
+
+| arm | decode tok/s | busy share |
+| --- | ---: | ---: |
+| shipped (readback first) | 16.18 / 16.42 / 16.49 | 61.2-62.5% |
+| resident pre-encode, late commit | 15.75 / 16.04 / 16.07 | 52.5-53.3% |
+
+Committing it *before* the wait -- the whole point -- produces wrong text
+intermittently, with `moe_acts` identical for the dumps that were compared, so
+the fault is an ordering hazard in the routed pipeline rather than arithmetic.
+Both were reverted; the tree is golden-identical at `27b42116`.
+
+**3. Why the expected win was not there.** The 0.34 ms/layer `shared_expert ->
+routed` gap is not the host encode (30 us). Committing the same dispatch at the
+same point in the queue, just without a readback in front of it, changed wall
+time by less than the cost of the extra command-buffer boundary -- so the gap is
+the demand read and the previous command buffer, exactly as the falsified-hypothesis
+section says. A per-layer hidden dependency, not a host round trip.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen
