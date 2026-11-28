@@ -153,8 +153,7 @@ struct QwenRepackPlannerTests {
         #expect(SupportedModelSource.default == .ornith15)
         #expect(SupportedModelSource.named("ornith15") == .ornith15)
         #expect(SupportedModelSource.named("ornith15-6bit") == nil)
-        for retired in ["ornith15-8bit", "qwen36", "qwen36-8bit", "qwen38flash", "qwen38flash-mtp"]
-        {
+        for retired in ["ornith15-8bit", "qwen36", "qwen36-8bit", "qwen38flash-mtp"] {
             #expect(SupportedModelSource.named(retired) == nil, "\(retired)")
         }
         #expect(
@@ -162,7 +161,7 @@ struct QwenRepackPlannerTests {
                 == "ornith-ai/Ornith-1.5-35B-A3B-MLX-4bit")
         #expect(
             Set(SupportedModelSource.all.map(\.name))
-                == ["ornith15", "inkling-q4-k-xl-unsloth", "inkling2mini"])
+                == ["ornith15", "qwen38flash", "inkling-q4-k-xl-unsloth", "inkling2mini"])
         #expect(
             Set(SupportedModelSource.all.map(\.modelID)).count
                 == SupportedModelSource.all.count)

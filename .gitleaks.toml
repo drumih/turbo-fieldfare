@@ -61,4 +61,5 @@ regexes = [
   '''^InklingQ4Tensor$''',
   '''^inkling-q4-k-xl-unsloth$''',
   '''^inkling2_gguf_header\.bin$''',
+  '''^qwen3\.5_2B_4Bit$''',
 ]
