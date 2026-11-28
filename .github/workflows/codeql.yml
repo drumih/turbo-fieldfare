@@ -56,7 +56,7 @@ jobs:
       # Dependabot group `codeql-action` in .github/dependabot.yml is what keeps
       # a version PR from splitting the pair again.
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: swift
           build-mode: manual
@@ -119,6 +119,6 @@ jobs:
           swift build --target TinyTitanCLICore --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:swift"
