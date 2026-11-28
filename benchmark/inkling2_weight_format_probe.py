@@ -49,6 +49,7 @@ venv, e.g.::
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -517,7 +518,7 @@ def main() -> None:
     payload = {
         "probe": "inkling2-weight-format",
         "question": "fp16-copy vs int8-block for the ANE prefill sidecar's dense projections",
-        "date": time.strftime("%Y-%m-%d", time.gmtime()),
+        "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
         "machine": platform.platform(),
         "coremltools": ct.__version__,
         "numpy": np.__version__,
