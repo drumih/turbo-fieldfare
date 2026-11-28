@@ -191,31 +191,63 @@ extension PreadExpertStreamer {
         return slotLastUse[lhs] < slotLastUse[rhs]
     }
 
+    /// Pins a plan's slots against eviction until the returned lease releases.
+    ///
+    /// A thin wrapper over `pinSlots(slots:generations:experts:)`: the plan
+    /// shape is what most callers hold, the raw primitive is what the TT-145
+    /// redesign needs. Validation and lease construction are identical.
     func pin(_ plan: ExpertCachePlan) throws -> ExpertCacheLease {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
         guard plan.assignedSlots.count == plan.experts.count,
             plan.assignedGenerations.count == plan.experts.count
         else {
             throw ModelError.internalInconsistency(
                 detail: "cannot pin an incomplete expert-cache plan")
         }
-        for index in plan.experts.indices {
-            let slot = plan.assignedSlots[index]
+        return try pinSlots(
+            slots: plan.assignedSlots,
+            generations: plan.assignedGenerations,
+            experts: plan.experts)
+    }
+
+    /// Pins raw slots+generations to a lease without a plan object.
+    ///
+    /// TT-145 step 1. The lease is taken post-readback today
+    /// (`ModelExpertIO.swift`, `streamer.pin(plan.cachePlan)`), but the decode
+    /// redesign commits phase 1 *before* the router readback, against the
+    /// stale plan's slots — so the lease must be taken before a fresh plan
+    /// exists. This is `pin(_ plan:)`'s validation on raw lists — slot in
+    /// range, generation matches, expert matches, slot not empty, counts
+    /// incremented only after every entry validated — so a committed command
+    /// buffer's readers are covered by the pin-generation guard and a
+    /// readback-driven eviction cannot mutate a slot an in-flight phase-1
+    /// reads.
+    func pinSlots(
+        slots: [Int],
+        generations: [UInt64],
+        experts: [Int]
+    ) throws -> ExpertCacheLease {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard slots.count == generations.count, slots.count == experts.count else {
+            throw ModelError.internalInconsistency(
+                detail: "cannot pin mismatched slot, generation and expert lists")
+        }
+        for index in slots.indices {
+            let slot = slots[index]
             guard slot >= 0, slot < slotCount,
-                slotGeneration[slot] == plan.assignedGenerations[index],
-                slotExpert[slot] == plan.experts[index],
+                slotGeneration[slot] == generations[index],
+                slotExpert[slot] == experts[index],
                 slotState[slot] != .empty
             else {
                 throw ModelError.internalInconsistency(
                     detail: "expert-cache plan became stale before GPU pin")
             }
         }
-        for slot in plan.assignedSlots { slotPinCount[slot] &+= 1 }
+        for slot in slots { slotPinCount[slot] &+= 1 }
         return ExpertCacheLease(
             streamer: self,
-            slots: plan.assignedSlots,
-            generations: plan.assignedGenerations)
+            slots: slots,
+            generations: generations)
     }
 
     func unpin(slots: [Int], generations: [UInt64]) {

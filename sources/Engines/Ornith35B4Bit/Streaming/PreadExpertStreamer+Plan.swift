@@ -61,10 +61,16 @@ extension PreadExpertStreamer {
         }
 
         let candidateMisses = experts.indices.filter { assignedSlots[$0] == -1 }
-        let evictable = (0..<slotCount)
-            .filter { !reserved[$0] && slotState[$0] != .loading && slotPinCount[$0] == 0 }
-            .sorted { shouldEvictSlot($0, before: $1) }
-        guard candidateMisses.count <= evictable.count else { return nil }
+        let evictable = Self.selectEvictionVictims(
+            slotCount: slotCount, reserved: reserved, slotState: slotState,
+            pins: slotPinCount, order: { shouldEvictSlot($0, before: $1) })
+        let heldPins = (0..<slotCount).count(where: {
+            !reserved[$0] && slotState[$0] != .loading && slotPinCount[$0] > 0
+        })
+        let outcome = Self.evictionOutcome(
+            candidateMisses: candidateMisses.count, evictable: evictable.count,
+            heldPins: heldPins)
+        guard outcome == .fits else { return nil }
 
         useClock = clock
         for expert in experts where recordsUse && expert >= 0 && expert < expertUseCount.count {
@@ -123,6 +129,57 @@ extension PreadExpertStreamer {
             misses: misses,
             hits: experts.count - misses.count,
             layer: layer)
+    }
+
+    /// The eviction-victim selection, extracted from `makeExpertCachePlan` as
+    /// a pure function of the cache arrays (TT-145 step 1). A slot is a
+    /// candidate exactly when it is unreserved, not loading and carries no
+    /// pin — the shipped predicate, verbatim — and the survivors keep the
+    /// caller's eviction order (`shouldEvictSlot(_:before:)` at the call
+    /// site).
+    static func selectEvictionVictims(
+        slotCount: Int,
+        reserved: [Bool],
+        slotState: [SlotState],
+        pins: [Int],
+        order: (Int, Int) -> Bool
+    ) -> [Int] {
+        (0..<slotCount)
+            .filter { !reserved[$0] && slotState[$0] != .loading && pins[$0] == 0 }
+            .sorted { order($0, $1) }
+    }
+
+    /// Why an eviction request did or did not place its candidate misses.
+    enum EvictionOutcome: Equatable {
+        case fits
+        /// The request cannot be placed and no pin holds a slot: the cache
+        /// genuinely lacks capacity for it.
+        case unplaceable
+        /// The request cannot be placed while `heldPins` otherwise-evictable
+        /// slots are pinned.
+        case starved(heldPins: Int)
+    }
+
+    /// The eviction decision, extracted from `makeExpertCachePlan` (TT-145
+    /// step 1): a shortfall is `.fits` only when every candidate miss has a
+    /// victim; otherwise it is starvation when pins are holding otherwise-
+    /// evictable slots, and a genuine capacity miss when they are not.
+    ///
+    /// Why the distinction matters: a stale lease — a pin taken before the
+    /// router readback, released one step later — shrinks the evictable pool
+    /// *by design*, so a later layer's shortfall is transient starvation.
+    /// The layer must hold on the shipped full phase-1 path until the lease
+    /// drops, never fail. Both non-`.fits` outcomes return nil from
+    /// `makeExpertCachePlan` today, so the caller's fallback stays reachable
+    /// in both cases exactly as shipped; naming them makes the policy
+    /// explicit and testable instead of hidden inside a bare `guard`.
+    static func evictionOutcome(
+        candidateMisses: Int,
+        evictable: Int,
+        heldPins: Int
+    ) -> EvictionOutcome {
+        guard candidateMisses > evictable else { return .fits }
+        return heldPins > 0 ? .starved(heldPins: heldPins) : .unplaceable
     }
 
     /// The startup warm-up's placement: the plan a decode routing exactly
