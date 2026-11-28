@@ -22,7 +22,7 @@ installations for long-term support:
 - **Ornith 1.5 35B A3B**
 
 PayPal donations to help finance the project are welcome at
-[0xa0b1@gmail.com](mailto:0xa0b1@gmail.com).
+[andre.borchert@protonmail.com](mailto:andre.borchert@protonmail.com).
 
 ## Future Development
 
