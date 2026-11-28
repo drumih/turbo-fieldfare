@@ -21,6 +21,8 @@ installations for long-term support:
 - **Inkling 2 Mini** — Original and Unsloth weights
 - **Ornith 1.5 35B A3B**
 
+Qwen 4 Flash will be fully supported by TinyTitan Datacenter (2-8 Mac cluster).
+
 PayPal donations to help finance the project are welcome at
 [andre.borchert@protonmail.com](mailto:andre.borchert@protonmail.com).
 
