@@ -447,6 +447,53 @@ classification primitive itself is free, so a speculative all-hit schedule
 has no instrumentation cost to overcome — only its stale-planning
 correctness problem (eviction decisions consume the readback) to solve.
 
+## TT-145 step 2: the all-hit fast path, implemented and rejected
+
+The byid-early prototype was implemented end to end: a `byid-early` decode
+mode that refreshes a per-layer expert-id → device-address table, commits
+phase 1 through `moe_phase1_gate_up_act_u16load_byid` BEFORE the router
+readback (same-queue FIFO after the tail settles the ids and the residency
+classification), plans evictions one step stale, gates a fail-closed
+residency check (the classification kernel's miss set must equal the
+plan's), and fills the miss slots through the shipped early-fixup path.
+The guard proved itself twice during bring-up — refusing a prefetch-ring
+hit the device table could not see, and refusing a run with the
+classification disabled — both named refusals, not corrupted output.
+
+The result: **deterministic text divergence from the second decode step**,
+with every configuration's output hash stable across runs. The bisection
+chain, each step measured on the golden and the direct prompt:
+
+- The early kernel's activations are not the cause: the probe test now
+  **proves the byid kernel byte-identical to the shipped full kernel** and
+  — new — **the subset kernel (device-x loads, what shipped mixed
+  hit/miss layers run) byte-identical to the full kernel
+  (threadgroup-staged x)**. Every act value the schedule produces is
+  shipped-equivalent.
+- With a bisect forcing the routed command buffer to recompute phase 1
+  over ALL slots with the shipped full kernel (the early acts discarded),
+  the divergence persists.
+- With the shipped hit pass forced ON (making the whole layer exactly the
+  shipped flow), the mode is byte-identical to default.
+- The fixup's argument buffer (runner-wide reused vs fresh) is exonerated.
+
+So the discriminator is the **hit pass's presence itself, with its acts
+provably redundant** — the pre-readback schedule perturbs the run through
+the load/first-stage/slot-publication machinery, not through any act
+value. That is the stale-planning correctness problem the tracker
+predicted, now demonstrated empirically: the early commit is entangled
+with publication ordering in a way this session could not isolate, and a
+pure-scheduling prototype cannot ship without solving it.
+
+**Rejected; the prototype code is reverted and the tree is back to
+golden-green.** Kept: the probe's subset arm and the variant-equality
+test, which pin a shipped invariant the byid design had assumed
+unproven. The mode's ledger: `TT-145` stays Open with this record as the
+concrete blocker — the next design must make the pre-readback schedule
+numerics-transparent against the publication machinery (or change the
+publication machinery deliberately, with its own quality gate), before
+the occupancy lever is reachable.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen

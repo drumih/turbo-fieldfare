@@ -36,7 +36,8 @@ extension TinyTitanBench {
         kernel: String = "moe_phase1_gate_up_act_u16load",
         rowsPerThreadgroup: Int = 16,
         threadsPerThreadgroup: Int = 512,
-        byExpertID: Bool = false
+        byExpertID: Bool = false,
+        bySubset: Bool = false
     ) throws -> Phase1ProbeResult {
         let D: UInt32 = 2048
         let F: UInt32 = 512
@@ -124,7 +125,25 @@ extension TinyTitanBench {
             throw BenchHarnessError.metalObjectUnavailable("compute encoder")
         }
         compute.setComputePipelineState(pipeline)
-        if byExpertID {
+        if bySubset {
+            // The subset kernel (device-x loads) over ALL slots, against the
+            // full kernel's (threadgroup-staged x) dispatch on the same blobs:
+            // the two shipped x-load variants, one activation hash apart.
+            let active = try makeBuffer(Int(topK) * MemoryLayout<UInt32>.stride, 0)
+            let ap = active.contents().assumingMemoryBound(to: UInt32.self)
+            for rank in 0..<Int(topK) { ap[rank] = UInt32(rank) }
+            var count: UInt32 = topK
+            compute.setBuffer(arguments, offset: 0, index: 0)
+            compute.setBytes(&offsets, length: MemoryLayout<ProbeOffsets>.stride, index: 1)
+            compute.setBuffer(x, offset: 0, index: 2)
+            compute.setBuffer(acts, offset: 0, index: 3)
+            compute.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 4)
+            compute.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 5)
+            compute.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 6)
+            compute.setBuffer(active, offset: 0, index: 7)
+            compute.setBytes(&count, length: MemoryLayout<UInt32>.size, index: 8)
+            compute.setBuffer(io, offset: 0, index: 9)
+        } else if byExpertID {
             // 256 device addresses, one per expert id: what the direct-mapped
             // cache keeps resident.
             let table = try makeBuffer(256 * MemoryLayout<UInt64>.stride, 0)

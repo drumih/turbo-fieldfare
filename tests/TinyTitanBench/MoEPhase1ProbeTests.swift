@@ -36,4 +36,20 @@ import Testing
         #expect(byID.actsFNV == shipped.actsFNV, "the by-id arm changed the arithmetic")
         #expect(byID.bytes == shipped.bytes)
     }
+
+    /// TT-145 evidence: the shipped decode's mixed hit/miss layers compute
+    /// phase 1 with the SUBSET kernel (device-x loads) while all-hit layers
+    /// use the FULL kernel (threadgroup-staged x). The two variants must be
+    /// arithmetically identical for the byid-early schedule to be
+    /// numerics-neutral — this test runs both over the same synthetic experts.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func theSubsetVariantMatchesTheFullKernel() throws {
+        let context = try MetalContext()
+        let full = try TinyTitanBench.runPhase1Probe(iterations: 1, context: context)
+        let subset = try TinyTitanBench.runPhase1Probe(
+            iterations: 1, context: context,
+            kernel: "moe_phase1_gate_up_act_subset_u16load", bySubset: true)
+        #expect(subset.actsFNV != 0xbcc3_1dc5, "the subset arm hashed the all-zero buffer")
+        #expect(subset.actsFNV == full.actsFNV, "the subset variant changed the arithmetic")
+    }
 }
