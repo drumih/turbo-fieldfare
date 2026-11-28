@@ -18,7 +18,7 @@
 import Foundation
 import Metal
 import TinyTitanLib
-import TinyTitanLegacyEngine
+import TinyTitanVariants
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("EmbeddedDemo: \(message)\n".utf8))

@@ -101,7 +101,10 @@ jobs:
           # the alternative is no Swift analysis at all.
           swift build --target TinyTitanFormat --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
           swift build --target TinyTitanKernelsC --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
-          swift build --target TinyTitan --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
+          swift build --target TinyTitanCore --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
+          swift build --target Ornith35B4Bit --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
+          swift build --target Inkling2GGUFQ4 --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
+          swift build --target Inkling2NVFP4 --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
           swift build --target ContinuityCore --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
           swift build --target TinyTitanRepackCore --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"
           swift build --target TinyTitanServerCore --arch arm64 --disable-sandbox --scratch-path "$SCRATCH"

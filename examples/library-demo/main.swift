@@ -25,7 +25,7 @@ import Darwin
 import Foundation
 import Metal
 import TinyTitanLib
-import TinyTitanLegacyEngine
+import TinyTitanVariants
 
 // Which library form this binary was linked against. The build scripts define
 // exactly one of these, so the demo can say what it is instead of guessing.

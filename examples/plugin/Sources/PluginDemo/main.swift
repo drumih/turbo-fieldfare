@@ -1,7 +1,7 @@
 import EchoPlugin
 import Foundation
 import TinyTitanCore
-import TinyTitanLegacyEngine
+import TinyTitanVariants
 import TinyTitanPluginAPI
 import TinyTitanVariants
 
