@@ -19,4 +19,21 @@ import Testing
         #expect(result.bytes == 8_388_608)
         #expect(result.seconds > 0)
     }
+
+    /// The expert-id addressed phase-1 kernel is the enabler for encoding the
+    /// routed command buffer before the router readback: its blob comes from a
+    /// fixed per-expert address table instead of the token's slot rank. It must
+    /// be arithmetically the shipped kernel, so both arms are run over the same
+    /// synthetic experts and their activation hashes compared.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func theExpertIDTableGivesTheShippedKernelsActivations() throws {
+        let context = try MetalContext()
+        let shipped = try TinyTitanBench.runPhase1Probe(iterations: 1, context: context)
+        let byID = try TinyTitanBench.runPhase1Probe(
+            iterations: 1, context: context,
+            kernel: "moe_phase1_gate_up_act_u16load_byid", byExpertID: true)
+        #expect(byID.actsFNV != 0xbcc3_1dc5, "the by-id arm hashed the all-zero buffer")
+        #expect(byID.actsFNV == shipped.actsFNV, "the by-id arm changed the arithmetic")
+        #expect(byID.bytes == shipped.bytes)
+    }
 }

@@ -56,13 +56,16 @@ struct TinyTitanBench {
                 shape = ("moe_phase1_gate_up_act_u16load_r16", 16, 512)
             case "moe_phase1_v2":
                 shape = ("moe_phase1_gate_up_act_u16load_v2", 32, 512)
+            case "moe_phase1_byid":
+                shape = ("moe_phase1_gate_up_act_u16load_byid", 16, 512)
             default:
                 shape = ("moe_phase1_gate_up_act_u16load", 16, 512)
             }
             let probe = try runPhase1Probe(
                 iterations: iterations, context: context,
                 kernel: shape.kernel, rowsPerThreadgroup: shape.rows,
-                threadsPerThreadgroup: shape.threads)
+                threadsPerThreadgroup: shape.threads,
+                byExpertID: kernelName == "moe_phase1_byid")
             let per = probe.seconds / Double(iterations)
             let gbps = Double(probe.bytes) / per / 1_000_000_000
             print(

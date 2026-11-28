@@ -851,6 +851,59 @@ kernel void moe_phase1_gate_up_act_u16load(
     if (lane == 0) acts[slot * moe_fc_f(F) + f] = half(moe_hidden_activation(gu.x) * gu.y);
 }
 
+// Maximum expert ids the by-id table addresses (one per expert).
+constant constexpr uint kMoEBlobTableEntries = 256;
+
+kernel void moe_phase1_gate_up_act_u16load_byid(
+    device const ulong* blob_table [[buffer(0)]],
+    constant ExpertOffsets& routed_offsets [[buffer(1)]],
+    device const uint* expert_ids [[buffer(2)]],
+    device const half* x [[buffer(3)]],
+    device half* acts [[buffer(4)]],
+    constant uint& D [[buffer(5)]],
+    constant uint& F [[buffer(6)]],
+    constant uint& top_k [[buffer(7)]],
+    device const uint* io_status [[buffer(8)]],
+    uint tg_idx [[threadgroup_position_in_grid]],
+    uint sg_idx [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]
+) {
+    if (!moe_io_ready(io_status)) return;
+    // Same arithmetic as moe_phase1_gate_up_act_u16load, with one difference:
+    // the blob is chosen by expert id through a device-address table instead of
+    // by the token's slot rank. The table is one 8-byte entry per expert, so a
+    // resident expert is reachable without re-encoding a 2 KB routed argument
+    // buffer for every token's top-k (AUD-0125).
+    constexpr uint rows_per_tg = 16;
+    threadgroup half xt[kMoEXMaxD];
+    const uint DD = moe_fc_d(D);
+    for (uint i = lane; i < DD; i += 32u) {
+        xt[i] = x[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const uint FF = moe_fc_f(F);
+    const uint rowg = tg_idx * rows_per_tg + sg_idx;
+    if (rowg >= moe_fc_top_k(top_k) * FF) return;
+    const uint slot = rowg / FF;
+    const uint f = rowg % FF;
+    const uint expert = expert_ids[slot];
+    if (expert >= kMoEBlobTableEntries) return;
+
+    device const uint8_t* base = reinterpret_cast<device const uint8_t*>(
+        static_cast<uintptr_t>(blob_table[expert]));
+    const ExpertOffsets re = routed_offsets;
+    const float2 gu = moe_int4_gate_up_rows_simd_tgmem_u16load(
+        xt, base + re.gate_W_off,
+        (device const bfloat*)(base + re.gate_s_off),
+        (device const bfloat*)(base + re.gate_b_off),
+        base + re.up_W_off,
+        (device const bfloat*)(base + re.up_s_off),
+        (device const bfloat*)(base + re.up_b_off),
+        f, DD, lane);
+    if (lane == 0) acts[slot * FF + f] = half(moe_hidden_activation(gu.x) * gu.y);
+}
+
 kernel void moe_phase1_gate_up_act_subset_u16load(
     device const RoutedBlobs& routed [[buffer(0)]],
     constant ExpertOffsets& routed_offsets [[buffer(1)]],

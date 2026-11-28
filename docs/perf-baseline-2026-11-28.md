@@ -189,12 +189,71 @@ tokens, three interleaved rounds:
 A wash, so the engine was reverted. Phase 1 is ~2 ms of a 60 ms token; the
 micro-benchmark difference is isolated-kernel occupancy, not token latency.
 
+## The encode window is 30 us, not 11 ms (the hypothesis, falsified)
+
+The routed command buffer is re-encoded per layer on the host, after the router
+readback. The plan above assumed that window was the ~11 ms/token gap between
+`shared_expert` and the routed phase-1. `TINYTITAN_LAYER_TRACE` says otherwise,
+per layer:
+
+```
+body_us=3947 wait_us=624 io_us=2530 cb1_us=207 cb2_us=33
+gpu_attn_us=322 gpu_tail_us=86 gpu_routed_us=227
+```
+
+`cb2_us` -- encoding phase 1 and phase 2, argument buffer included -- is 28-43
+us, and the whole body's GPU work is ~0.6 ms. The layer's cost is `io_us`
+(1.2-2.8 ms), the demand expert read, and `wait_us`, the previous command
+buffer. So an encode-before-readback change would save ~1.2 ms/token, not 11,
+and the direct-mapped slot table is not the lever it looked like.
+
+The miss side is already close to its floor: over a 32-token trace the routed
+misses were **989 of 9,920 slots (10.0%)**, ~25 experts/token. Raising the cache
+re-measured as a loss, not a win (two interleaved rounds, 128 tokens, one quiet
+machine):
+
+| slots | cache | decode tok/s |
+| ---: | ---: | ---: |
+| 160 (default) | 10.55 G | 15.26, 15.37 |
+| 192 | 12.66 G | 15.15, 15.29 |
+| 224 | 14.77 G | fails to complete |
+
+Fewer misses did not buy time, so the reads are largely hidden and the
+remaining ~23 ms/token of idle is per-layer dependency and commit latency
+distributed over 40 layers (~0.3-1 ms each) -- the `moe_phase1_hit ->
+miss_fixup` item is the front range of a miss landing, ~1.06 ms per layer that
+has one. Closing it means fewer command-buffer round trips per layer or a
+GPU-decided all-resident fast path, not a knob.
+
+## The expert-id addressed phase-1 kernel
+
+The enabler for any encode-before-readback design is a routed pass whose blob
+choice does not depend on the token: `moe_phase1_gate_up_act_u16load_byid`
+takes a **device address table** (one `ulong` per expert id, 256 entries) plus
+the router's id buffer, instead of `RoutedBlobs`, which is indexed by slot rank.
+A 256-entry array of `device` pointers inside `RoutedBlobs` does not work here:
+the runtime reflects that struct as 16 entries (128 bytes), so the table is a
+plain `MTLBuffer` of addresses and the kernel casts one to a pointer.
+
+Measured against the shipped kernel over the same synthetic experts, byte for
+byte:
+
+| kernel | GB/s at 1,500 iterations | acts FNV |
+| --- | ---: | --- |
+| `moe_phase1_gate_up_act_u16load` | 57.5-60.0 | a1f729c5 |
+| `..._u16load_byid` | 59.4-59.7 | a1f729c5 |
+
+Identical hash, identical bandwidth: the extra 8-byte table load per row is
+free inside the kernel. `MoEPhase1ProbeTests` pins both properties.
+
 ## Next targets
 
 1. The `moe_phase1_hit -> miss_fixup` gap: start miss loads earlier or widen
    the overlap window, so the phase-1 hit pass covers their latency.
-2. The `shared_expert -> routed` gap: take host encoding of the routed buffer
-   off the critical path (it is ~11 ms of the 70 ms token).
+2. The `shared_expert -> routed` gap is ~0.34 ms per layer, and the host encode
+   is only 30 us of it: the rest is the demand read and the previous command
+   buffer. Fewer round trips per layer, or a GPU-decided all-resident fast path
+   on the expert-id table, is what would move it.
 3. Inkling NVFP4 at 3.1 tok/s against a recorded 8.1 is the largest single gap
    in the shipped matrix, and it is the 8-bit KV path: profile `kv_finish_q8`
    and the q8 attention kernel against their q4 counterparts, then fix the slow

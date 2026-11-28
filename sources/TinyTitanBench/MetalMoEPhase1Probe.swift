@@ -35,7 +35,8 @@ extension TinyTitanBench {
         context: MetalContext,
         kernel: String = "moe_phase1_gate_up_act_u16load",
         rowsPerThreadgroup: Int = 16,
-        threadsPerThreadgroup: Int = 512
+        threadsPerThreadgroup: Int = 512,
+        byExpertID: Bool = false
     ) throws -> Phase1ProbeResult {
         let D: UInt32 = 2048
         let F: UInt32 = 512
@@ -95,8 +96,14 @@ extension TinyTitanBench {
         let encoder = function.makeArgumentEncoder(bufferIndex: 0)
         let arguments = try makeBuffer(encoder.encodedLength, 0)
         encoder.setArgumentBuffer(arguments, offset: 0)
-        for (index, blob) in blobs.enumerated() {
-            encoder.setBuffer(blob, offset: 0, index: index)
+        if byExpertID {
+            for (index, blob) in blobs.enumerated() {
+                encoder.setBuffer(blob, offset: 0, index: index)
+            }
+        } else {
+            for (index, blob) in blobs.enumerated() {
+                encoder.setBuffer(blob, offset: 0, index: index)
+            }
         }
 
         let x = try makeBuffer(Int(D) * 2, 0)
@@ -117,14 +124,37 @@ extension TinyTitanBench {
             throw BenchHarnessError.metalObjectUnavailable("compute encoder")
         }
         compute.setComputePipelineState(pipeline)
-        compute.setBuffer(arguments, offset: 0, index: 0)
-        compute.setBytes(&offsets, length: MemoryLayout<ProbeOffsets>.stride, index: 1)
-        compute.setBuffer(x, offset: 0, index: 2)
-        compute.setBuffer(acts, offset: 0, index: 3)
-        compute.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 4)
-        compute.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 5)
-        compute.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 6)
-        compute.setBuffer(io, offset: 0, index: 7)
+        if byExpertID {
+            // 256 device addresses, one per expert id: what the direct-mapped
+            // cache keeps resident.
+            let table = try makeBuffer(256 * MemoryLayout<UInt64>.stride, 0)
+            let entries = table.contents().assumingMemoryBound(to: UInt64.self)
+            for expert in 0..<256 {
+                entries[expert] = blobs[expert % blobs.count].gpuAddress
+            }
+            let ids = try makeBuffer(Int(topK) * MemoryLayout<UInt32>.stride, 0)
+            let idp = ids.contents().assumingMemoryBound(to: UInt32.self)
+            for rank in 0..<Int(topK) { idp[rank] = UInt32(rank) }
+            compute.setBuffer(table, offset: 0, index: 0)
+            compute.setBytes(&offsets, length: MemoryLayout<ProbeOffsets>.stride, index: 1)
+            compute.setBuffer(ids, offset: 0, index: 2)
+            compute.useResource(table, usage: .read)
+            compute.setBuffer(x, offset: 0, index: 3)
+            compute.setBuffer(acts, offset: 0, index: 4)
+            compute.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 5)
+            compute.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 6)
+            compute.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 7)
+            compute.setBuffer(io, offset: 0, index: 8)
+        } else {
+            compute.setBuffer(arguments, offset: 0, index: 0)
+            compute.setBytes(&offsets, length: MemoryLayout<ProbeOffsets>.stride, index: 1)
+            compute.setBuffer(x, offset: 0, index: 2)
+            compute.setBuffer(acts, offset: 0, index: 3)
+            compute.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 4)
+            compute.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 5)
+            compute.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 6)
+            compute.setBuffer(io, offset: 0, index: 7)
+        }
         for blob in blobs { compute.useResource(blob, usage: .read) }
         for _ in 0..<iterations {
             compute.dispatchThreadgroups(
