@@ -83,6 +83,21 @@ public struct SupportedModelSource: Sendable, Equatable {
     /// embedding or head of its own; both are shared from the target it
     /// drafts for.
 
+    /// TEMPORARY, UNCOMMITTED: Qwen3.8-Flash-Next recipe restored from
+    /// history (38e6cf64^) at the operator's request for a one-off install
+    /// of a retired model. Not part of the shipped matrix.
+    public static let qwen38flash = SupportedModelSource(
+        name: "qwen38flash",
+        displayName: "Qwen3.8-Flash-Next 125B-A6B 4-bit",
+        repoID: "RockTalk/Qwen3.8-Flash-Next-MLX-4bit",
+        revision: "478474da92599ad0cf9f8bd447e658b29cb8480a",
+        sourceIndexSHA256:
+            "d7fe03ad2d1365e24ae2e305c829f600b80fac845d128383421a7be4adbdda1b",
+        modelID: "qwen3.8-flash-next-4bit",
+        approximateDownloadBytes: 173_825_909_304,
+        installedBytes: 174_228_562_488,
+        reserveBytes: 4 * 1_073_741_824)
+
     /// Inkling 2 Mini from Unsloth's Q4_K_XL GGUF (TT-121): routed experts
     /// NVFP4 (Q8_0 in the last four layers), the rest Q8_0/F32/BF16, all kept
     /// as the GGUF stores them. The fingerprint is the SHA-256 of the GGUF's
@@ -129,6 +144,7 @@ public struct SupportedModelSource: Sendable, Equatable {
     /// Ornith 8-bit and the MTP draft heads) left with TT-142.
     public static let all: [SupportedModelSource] = [
         ornith15, inkling2GGUFQ4, inkling2NVFP4,
+        qwen38flash,
     ]
 
     public static func named(_ name: String) -> SupportedModelSource? {
