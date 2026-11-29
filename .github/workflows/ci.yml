@@ -156,7 +156,7 @@ jobs:
           cd benchmark
           /tmp/tt-converter/bin/python -m unittest test_prepare_agentworld \
             test_agentworld_resume_e2e test_tinytitan_quant_fidelity \
-            test_two_bit_pack
+            test_two_bit_pack test_prepare_qwen38_checksums
       - name: Installer and launcher gates (model-menu and launcher choices)
         # These tests pin the installer's and launcher's choice handling: a
         # factory-new Mac is not written outside the install root, and the model

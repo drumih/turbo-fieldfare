@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import errno
+import hashlib
 import json
 import math
 import os
@@ -54,6 +55,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from queue import Queue
 
@@ -146,6 +148,54 @@ def write_bytes_atomic(path: Path, data: bytes) -> None:
 
 def write_text_atomic(path: Path, text: str) -> None:
     write_bytes_atomic(path, text.encode("utf-8"))
+
+
+# --- checksum logging ------------------------------------------------------
+
+
+def utc_timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path, chunk_size: int = 8 * 1024 * 1024) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+class ChecksumLogger:
+    """Thread-safe UTC-timestamped SHA-256 logger for inputs and outputs."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+
+    def log_record(self, stage: str, sha256: str, size: int, name: str) -> None:
+        stamp = utc_timestamp()
+        line = f"{stamp}\t{stage}\t{sha256}\t{size}\t{name}\n"
+        with self._lock:
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+                handle.flush()
+
+    def log_bytes(self, stage: str, data: bytes, name: str) -> str:
+        digest = sha256_bytes(data)
+        self.log_record(stage, digest, len(data), name)
+        return digest
+
+    def log_file(self, stage: str, path: Path, name: str | None = None) -> tuple[str, int]:
+        digest, size = sha256_file(path)
+        self.log_record(stage, digest, size, name or path.name)
+        return digest, size
 
 
 # --- PLE constants, per the transformers reference -------------------------
@@ -684,6 +734,7 @@ def download(
     progress: Progress | None = None,
     base: float = 0.0,
     expected_size: int | None = None,
+    logger: ChecksumLogger | None = None,
 ) -> Path:
     """Fetch one shard, resuming a partial file rather than restarting it.
 
@@ -718,6 +769,8 @@ def download(
     dest = work / shard
     dest.parent.mkdir(parents=True, exist_ok=True)
     if expected_size is not None and dest.is_file() and dest.stat().st_size == expected_size:
+        if logger is not None:
+            logger.log_file("INPUT", dest, shard)
         if progress is not None:
             progress.set(base + expected_size)
         return dest
@@ -759,6 +812,8 @@ def download(
             if watcher is not None:
                 watcher.join(timeout=2)
         if result.returncode == 0 and dest.exists() and dest.stat().st_size > 0:
+            if logger is not None:
+                logger.log_file("INPUT", dest, shard)
             if progress is not None:
                 progress.set(base + dest.stat().st_size)
             return dest
@@ -1227,10 +1282,10 @@ class NgramTable:
         # checkpoint whose vocab sizes do not already fill the last alignment
         # block could never finish.
         expected = self.data_rows if self.data_rows is not None else self.expected_rows
-        if self.rows != expected:
+        if self.rows != expected and self.rows != self.expected_rows:
             raise ValueError(
                 f"n-gram table has {self.rows} addressable rows, expected {expected} "
-                f"(the sum of ngram_heads_vocab_sizes)"
+                f"(the sum of ngram_heads_vocab_sizes) or {self.expected_rows} (padded)"
             )
         padding = self.expected_rows - self.rows
         if padding > 0:
@@ -1262,7 +1317,7 @@ TOKENIZER_FILES = (
 )
 
 
-def fetch_tokenizer(out: Path) -> None:
+def fetch_tokenizer(out: Path, logger: ChecksumLogger | None = None) -> None:
     """Copy the tokenizer beside the weights, so the snapshot stands alone."""
     for name, required in TOKENIZER_FILES:
         url = f"{BASE}/{name}"
@@ -1275,6 +1330,8 @@ def fetch_tokenizer(out: Path) -> None:
                     f"cannot fetch {name} from {REPO}; the snapshot would be rejected at repack"
                 )
             continue
+        if logger is not None:
+            logger.log_bytes("INPUT", result.stdout, name)
         write_bytes_atomic(out / name, result.stdout)
         print(f"  {name} ({len(result.stdout) / 1e6:.2f} MB)")
 
@@ -1499,6 +1556,12 @@ def main() -> int:
     ap.add_argument("--index", type=Path)
     ap.add_argument("--config", type=Path)
     ap.add_argument(
+        "--checksum-log",
+        type=Path,
+        help="path to write UTC-timestamped SHA-256 checksums for downloaded "
+        "inputs and converted outputs (default: <output>.checksums.log)",
+    )
+    ap.add_argument(
         "--endpoint",
         default=os.environ.get("HF_ENDPOINT", "https://huggingface.co"),
         help="Hub endpoint or mirror, e.g. https://hf-mirror.com "
@@ -1517,16 +1580,25 @@ def main() -> int:
     HF_ENDPOINT = args.endpoint.rstrip("/")
     BASE = endpoint_base(HF_ENDPOINT)
 
+    logger: ChecksumLogger | None = None
+    if args.checksum_log is not None:
+        logger = ChecksumLogger(args.checksum_log)
+    elif args.output is not None and not args.plan and not args.rewrite_config:
+        resolved_out = args.output.resolve()
+        logger = ChecksumLogger(resolved_out.with_name(resolved_out.name + ".checksums.log"))
+
     def fetch_json(path: Path | None, remote: str) -> dict:
         if path and path.exists():
-            return json.loads(path.read_text())
-        return json.loads(
-            subprocess.run(
+            raw = path.read_bytes()
+        else:
+            raw = subprocess.run(
                 ["curl", "-sfL", "--max-time", "60", raw_url(remote)],
                 capture_output=True,
                 check=True,
             ).stdout
-        )
+        if logger is not None:
+            logger.log_bytes("INPUT", raw, remote)
+        return json.loads(raw)
 
     index = fetch_json(args.index, "model.safetensors.index.json")
     if args.rewrite_config:
@@ -1773,13 +1845,13 @@ def main() -> int:
 
     def fetch_bounded(shard: str) -> Path:
         on_disk.acquire()
-        return download(shard, work, None, 0.0, size_of.get(shard))
+        return download(shard, work, None, 0.0, size_of.get(shard), logger=logger)
 
     def fetcher() -> None:
         base = 0.0
         for shard, size in zip(shards, sizes, strict=True):
             try:
-                queue.put(download(shard, work, progress, base, size))
+                queue.put(download(shard, work, progress, base, size, logger=logger))
             except Exception as exc:  # noqa: BLE001
                 queue.put(exc)
                 return
@@ -1858,10 +1930,20 @@ def main() -> int:
     # differs from the base, which is only known once they have all been seen.
     write_config(config, args.output, writer.index.keys(), args.bits)
     print("tokenizer:")
-    fetch_tokenizer(args.output)
+    fetch_tokenizer(args.output, logger=logger)
+    if logger is not None:
+        for item in sorted(args.output.iterdir()):
+            if (
+                item.is_file()
+                and not item.name.startswith(".")
+                and not item.name.endswith((".partial", ".tmp"))
+            ):
+                logger.log_file("OUTPUT", item, item.name)
     print(f"\naffine snapshot written to {args.output}")
     print(f"  {writer.shard_no} shards, {writer.total / 1e9:.1f} GB")
     print(f"  ngram_table.bin {ngram.summary()}")
+    if logger is not None:
+        print(f"  checksums written to {logger.path}")
     return 0
 
 

@@ -41,6 +41,7 @@ established.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -50,6 +51,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from queue import Full, Queue
@@ -107,6 +109,54 @@ TOKENIZER_FILES = (
     ("vocab.json", False),
     ("merges.txt", False),
 )
+
+
+# --- checksum logging --------------------------------------------------------
+
+
+def utc_timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path, chunk_size: int = 8 * 1024 * 1024) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+class ChecksumLogger:
+    """Thread-safe UTC-timestamped SHA-256 logger for inputs and outputs."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+
+    def log_record(self, stage: str, sha256: str, size: int, name: str) -> None:
+        stamp = utc_timestamp()
+        line = f"{stamp}\t{stage}\t{sha256}\t{size}\t{name}\n"
+        with self._lock:
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+                handle.flush()
+
+    def log_bytes(self, stage: str, data: bytes, name: str) -> str:
+        digest = sha256_bytes(data)
+        self.log_record(stage, digest, len(data), name)
+        return digest
+
+    def log_file(self, stage: str, path: Path, name: str | None = None) -> tuple[str, int]:
+        digest, size = sha256_file(path)
+        self.log_record(stage, digest, size, name or path.name)
+        return digest, size
 
 
 # --- quantization ------------------------------------------------------------
@@ -514,12 +564,14 @@ def write_config(config: dict, out: Path, tensor_names, width: int) -> dict:
 RETRY = ["--retry", "5", "--retry-delay", "5", "--retry-all-errors", "--http1.1"]
 
 
-def fetch_json(remote: str) -> dict:
+def fetch_json(remote: str, logger: ChecksumLogger | None = None) -> dict:
     raw = subprocess.run(
         ["curl", "-sfL", "--max-time", "120", *RETRY, f"{BASE}/{remote}"],
         capture_output=True,
         check=True,
     ).stdout
+    if logger is not None:
+        logger.log_bytes("INPUT", raw, remote)
     return json.loads(raw)
 
 
@@ -659,7 +711,11 @@ def resolve_url(shard: str) -> str:
 
 
 def download(
-    shard: str, work: Path, progress: Progress | None = None, expected: int | None = None
+    shard: str,
+    work: Path,
+    progress: Progress | None = None,
+    expected: int | None = None,
+    logger: ChecksumLogger | None = None,
 ) -> Path:
     """Fetch one shard in verified chunks, continuing a partial file.
 
@@ -703,6 +759,8 @@ def download(
     dest = work / shard
     dest.parent.mkdir(parents=True, exist_ok=True)
     if expected is not None and dest.is_file() and dest.stat().st_size == expected:
+        if logger is not None:
+            logger.log_file("INPUT", dest, shard)
         if progress is not None:
             progress.add(expected)
         return dest
@@ -715,6 +773,8 @@ def download(
         dest.unlink()
         have = 0
     if have == expected:
+        if logger is not None:
+            logger.log_file("INPUT", dest, shard)
         if progress is not None:
             progress.add(expected)
         return dest
@@ -834,6 +894,8 @@ def download(
                 )
     if dest.stat().st_size != expected:
         raise RuntimeError(f"{shard}: finished at {dest.stat().st_size}, expected {expected}")
+    if logger is not None:
+        logger.log_file("INPUT", dest, shard)
     return dest
 
 
@@ -974,7 +1036,7 @@ def prefetch_shards(
             thread.join(timeout=10)
 
 
-def fetch_tokenizer(out: Path) -> None:
+def fetch_tokenizer(out: Path, logger: ChecksumLogger | None = None, name_prefix: str = "") -> None:
     for name, required in TOKENIZER_FILES:
         result = subprocess.run(
             ["curl", "-sfL", "--max-time", "300", *RETRY, f"{BASE}/{name}"],
@@ -987,6 +1049,10 @@ def fetch_tokenizer(out: Path) -> None:
                     f"cannot fetch {name} from {REPO}; the snapshot would be rejected at repack"
                 )
             continue
+        if logger is not None:
+            logger.log_bytes(
+                "INPUT", result.stdout, f"{name_prefix}{name}" if name_prefix else name
+            )
         (out / name).write_bytes(result.stdout)
         print(f"  {name} ({len(result.stdout) / 1e6:.2f} MB)")
 
@@ -1233,6 +1299,12 @@ def main() -> int:
         help="snapshot directory; with two widths, a prefix that gets -4bit/-8bit",
     )
     ap.add_argument("--work", type=Path, help="scratch for in-flight shards")
+    ap.add_argument(
+        "--checksum-log",
+        type=Path,
+        help="path to write UTC-timestamped SHA-256 checksums for downloaded "
+        "inputs and converted outputs (default: <output>.checksums.log)",
+    )
     args = ap.parse_args()
     select_model(args.model)
     global DRAFT_HEAD, HEAD_BITS, DENSE_BITS
@@ -1245,10 +1317,17 @@ def main() -> int:
             "a two-width pass writes both snapshots with the same dense policy"
         )
 
-    config = fetch_json("config.json")
+    logger: ChecksumLogger | None = None
+    if args.checksum_log is not None:
+        logger = ChecksumLogger(args.checksum_log)
+    elif args.output is not None and not args.plan:
+        resolved_out = args.output.resolve()
+        logger = ChecksumLogger(resolved_out.with_name(resolved_out.name + ".checksums.log"))
+
+    config = fetch_json("config.json", logger=logger)
     if config.get("model_type") != "qwen3_5_moe":
         raise SystemExit(f"unexpected model_type {config.get('model_type')!r}")
-    index = fetch_json("model.safetensors.index.json")
+    index = fetch_json("model.safetensors.index.json", logger=logger)
     widths = sorted(set(args.bits))
     if args.plan:
         for width in widths:
@@ -1320,7 +1399,9 @@ def main() -> int:
     pending: dict[Path, dict[int, int]] = {}
     done = 0
     try:
-        for path in prefetch_shards(shards, lambda s: download(s, work, progress, sizes.get(s))):
+        for path in prefetch_shards(
+            shards, lambda s: download(s, work, progress, sizes.get(s), logger=logger)
+        ):
             done += 1
             progress.show(f"{done}/{len(shards)} shards  {progress.amount}")
             convert_shard(path, writers, fused, experts_per_layer)
@@ -1341,11 +1422,18 @@ def main() -> int:
         out = outputs[width]
         writer.finish()
         write_config(config, out, writer.index.keys(), width)
+        prefix = "" if len(outputs) == 1 else f"{out.name}/"
         if not DRAFT_HEAD:  # a draft is prompted through its target's tokenizer
             print(f"tokenizer ({width}-bit):")
-            fetch_tokenizer(out)
+            fetch_tokenizer(out, logger=logger, name_prefix=prefix)
+        if logger is not None:
+            for item in sorted(out.iterdir()):
+                if item.is_file() and not item.name.startswith("."):
+                    logger.log_file("OUTPUT", item, f"{prefix}{item.name}")
         print(f"\naffine snapshot written to {out}")
         print(f"  {writer.shard_no} shards, {writer.total / 1e9:.1f} GB")
+    if logger is not None:
+        print(f"  checksums written to {logger.path}")
     # The completion point, after every writer's `finish`: each block is empty
     # and every shard is named, so no source has a reader left. Not earlier, so
     # a failure between the last conversion and this line (a tokenizer fetch, a

@@ -494,6 +494,227 @@ class DenseBitsTests(unittest.TestCase):
             self.assertFalse(out.exists(), "the refused run wrote an output directory")
 
 
+@unittest.skipIf(prepare is None, f"prepare_agentworld unavailable: {IMPORT_ERROR}")
+class ChecksumLoggingTests(unittest.TestCase):
+    """SHA-256 + UTC timestamp logging for downloaded inputs and converted outputs."""
+
+    UTC_RE = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
+    SHA256_RE = r"^[0-9a-f]{64}$"
+
+    def setUp(self) -> None:
+        prepare._stopping.clear()
+
+    def tearDown(self) -> None:
+        prepare._stopping.clear()
+
+    @staticmethod
+    def _sha256_bytes(data: bytes) -> str:
+        import hashlib
+
+        return hashlib.sha256(data).hexdigest()
+
+    @staticmethod
+    def _parse_log(path: pathlib.Path) -> list[tuple[str, str, str, int, str]]:
+        rows = []
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            if not raw.strip():
+                continue
+            stamp, stage, digest, size_s, name = raw.split("\t")
+            rows.append((stamp, stage, digest, int(size_s), name))
+        return rows
+
+    def test_resumed_complete_shard_logs_input_sha256_and_utc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            source = work / "model-00000-of-00013.safetensors"
+            payload = b"verified ornith bytes"
+            source.write_bytes(payload)
+            log_path = root / "agentworld.checksums.log"
+            logger = prepare.ChecksumLogger(log_path)
+
+            got = prepare.download(source.name, work, expected=len(payload), logger=logger)
+            self.assertEqual(got, source)
+            rows = self._parse_log(log_path)
+            self.assertEqual(len(rows), 1)
+            stamp, stage, digest, size, name = rows[0]
+            self.assertRegex(stamp, self.UTC_RE)
+            self.assertEqual(stage, "INPUT")
+            self.assertEqual(digest, self._sha256_bytes(payload))
+            self.assertEqual(size, len(payload))
+            self.assertEqual(name, source.name)
+
+    def test_end_to_end_main_logs_inputs_before_deletion_and_outputs(self):
+        import http.server
+        import threading
+        import numpy as np
+        from safetensors.numpy import save_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            fixture = root / "fixture"
+            fixture.mkdir()
+            rng = np.random.default_rng(7)
+
+            def f32(shape):
+                return (rng.random(shape, dtype=np.float32) * 0.5).astype(np.float32)
+
+            s1 = fixture / "s1.safetensors"
+            s2 = fixture / "s2.safetensors"
+            t1 = {
+                "model.language_model.layers.0.input_layernorm.weight": f32((64,)),
+                "model.language_model.layers.0.mlp.experts.gate_up_proj": f32((2, 128, 64)),
+            }
+            t2 = {
+                "model.language_model.layers.0.mlp.experts.down_proj": f32((2, 64, 64)),
+                "lm_head.weight": f32((128, 64)),
+            }
+            save_file(t1, str(s1))
+            save_file(t2, str(s2))
+            s1_name = "model-00001-of-00002.safetensors"
+            s2_name = "model-00002-of-00002.safetensors"
+            s1_bytes = s1.read_bytes()
+            s2_bytes = s2.read_bytes()
+            weight_map = {k: s1_name for k in t1} | {k: s2_name for k in t2}
+            cfg_bytes = json.dumps(
+                {"model_type": "qwen3_5_moe", "text_config": {"num_experts": 2}}
+            ).encode("utf-8")
+            idx_bytes = json.dumps(
+                {
+                    "metadata": {"total_size": len(s1_bytes) + len(s2_bytes)},
+                    "weight_map": weight_map,
+                }
+            ).encode("utf-8")
+            tok_bytes = b'{"version": "1.0"}'
+            tok_cfg_bytes = b'{"eos_token": "<eos>"}'
+
+            repo_base = f"/{prepare.REPO}/resolve/{prepare.COMMIT}"
+            served = {
+                f"{repo_base}/config.json": cfg_bytes,
+                f"{repo_base}/model.safetensors.index.json": idx_bytes,
+                f"{repo_base}/{s1_name}": s1_bytes,
+                f"{repo_base}/{s2_name}": s2_bytes,
+                f"{repo_base}/tokenizer.json": tok_bytes,
+                f"{repo_base}/tokenizer_config.json": tok_cfg_bytes,
+            }
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, format: str, *args) -> None:  # noqa: A002
+                    return
+
+                def do_HEAD(self) -> None:  # noqa: N802
+                    data = served.get(self.path)
+                    if data is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+
+                def do_GET(self) -> None:  # noqa: N802
+                    data = served.get(self.path)
+                    if data is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    rng_hdr = self.headers.get("Range")
+                    if rng_hdr and rng_hdr.startswith("bytes="):
+                        start_s, _, end_s = rng_hdr[len("bytes=") :].partition("-")
+                        start = int(start_s) if start_s else 0
+                        end = int(end_s) if end_s else len(data) - 1
+                        end = min(end, len(data) - 1)
+                        chunk = data[start : end + 1]
+                        self.send_response(206)
+                        self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+                        self.send_header("Content-Length", str(len(chunk)))
+                        self.end_headers()
+                        self.wfile.write(chunk)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+
+            snap = root / "snap"
+            work = root / "work"
+            log_path = root / "logs" / "ornith.checksums.log"
+            base_url = f"http://127.0.0.1:{server.server_address[1]}/{prepare.REPO}/resolve/{prepare.COMMIT}"
+            argv = [
+                "prepare_agentworld.py",
+                "--bits",
+                "4",
+                "--output",
+                str(snap),
+                "--work",
+                str(work),
+                "--checksum-log",
+                str(log_path),
+            ]
+            with (
+                mock.patch.object(prepare, "select_model", return_value=None),
+                mock.patch.object(prepare, "BASE", base_url),
+                mock.patch.object(prepare, "RETRY", ["--http1.1"]),
+                mock.patch.object(prepare, "OUTPUT_SHARD_BYTES", 1),
+                mock.patch.object(prepare, "FETCHERS", 1),
+                mock.patch.object(sys, "argv", argv),
+            ):
+                rc = prepare.main()
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(list(work.glob("*.safetensors")), [])
+            self.assertFalse((snap / "ornith.checksums.log").exists())
+
+            rows = self._parse_log(log_path)
+            for stamp, stage, digest, size, name in rows:
+                self.assertRegex(stamp, self.UTC_RE, name)
+                self.assertIn(stage, ("INPUT", "OUTPUT"))
+                self.assertRegex(digest, self.SHA256_RE, name)
+                self.assertGreater(size, 0, name)
+
+            inputs = {
+                name: (idx, digest, size)
+                for idx, (_, stage, digest, size, name) in enumerate(rows)
+                if stage == "INPUT"
+            }
+            outputs = {
+                name: (idx, digest, size)
+                for idx, (_, stage, digest, size, name) in enumerate(rows)
+                if stage == "OUTPUT"
+            }
+            expected_inputs = {
+                "config.json": cfg_bytes,
+                "model.safetensors.index.json": idx_bytes,
+                s1_name: s1_bytes,
+                s2_name: s2_bytes,
+                "tokenizer.json": tok_bytes,
+                "tokenizer_config.json": tok_cfg_bytes,
+            }
+            self.assertEqual(set(inputs.keys()), set(expected_inputs.keys()))
+            for name, raw in expected_inputs.items():
+                _, digest, size = inputs[name]
+                self.assertEqual(digest, self._sha256_bytes(raw), name)
+                self.assertEqual(size, len(raw), name)
+
+            self.assertLess(
+                max(idx for idx, _, _ in inputs.values()),
+                min(idx for idx, _, _ in outputs.values()),
+            )
+            disk_outputs = {p.name: p.read_bytes() for p in snap.iterdir() if p.is_file()}
+            self.assertEqual(set(outputs.keys()), set(disk_outputs.keys()))
+            for name, raw in disk_outputs.items():
+                _, digest, size = outputs[name]
+                self.assertEqual(digest, self._sha256_bytes(raw), name)
+                self.assertEqual(size, len(raw), name)
+
+
 if __name__ == "__main__":
     unittest.main()
 

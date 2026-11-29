@@ -265,7 +265,14 @@ verify_release_artifact() {
   if it keeps failing the release itself is damaged, so report it rather than
   installing it."
   fi
-  ok "$label checksum verified"
+  local sha bytes stamp log_file
+  sha="$(shasum -a 256 "$dir/$name" | awk '{print $1}')"
+  bytes="$(wc -c < "$dir/$name" | tr -d '[:space:]')"
+  stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  log_file="${TINYTITAN_CHECKSUM_LOG:-$INSTALL_ROOT/install-checksums.log}"
+  mkdir -p "$(dirname "$log_file")"
+  printf '%s\tINPUT\t%s\t%s\t%s\n' "$stamp" "$sha" "$bytes" "$name" >> "$log_file"
+  ok "$label checksum verified (sha256: $sha at $stamp)"
 }
 
 # Download the published arm64 binaries and the matching source, and put them

@@ -29,6 +29,50 @@ WORK="${TINYTITAN_WORK_DIR:-$ROOT/.build}"
 # shellcheck source=tools/tinytitan_models.sh
 source "$ROOT/tools/tinytitan_models.sh"
 
+# Checksum logging: persistent record outside any .ssdai install directory (so
+# TinyTitanRepack --verify-install never sees an unattested file inside
+# $MODELS/$dir/) and outside $WORK staging (so cleanup_staging preserves it).
+checksum_log_path() {
+  local dir="$1"
+  if [[ -n "${TINYTITAN_CHECKSUM_LOG:-}" ]]; then
+    printf '%s' "$TINYTITAN_CHECKSUM_LOG"
+  else
+    printf '%s' "$MODELS/.checksums/${dir}.checksums.log"
+  fi
+}
+
+sha256_of_file() {
+  local file="$1"
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  else
+    return 1
+  fi
+}
+
+log_checksum_entry() {
+  local log_file="$1" stage="$2" sha="$3" bytes="$4" label="$5" stamp
+  mkdir -p "$(dirname "$log_file")"
+  stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$stamp" "$stage" "$sha" "$bytes" "$label" >> "$log_file"
+}
+
+log_install_outputs() {
+  local install_dir="$1" log_file="$2" prefix="${3:-}" file rel sha bytes label
+  [[ -d "$install_dir" ]] || return 0
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    rel="${file#"$install_dir"/}"
+    sha="$(sha256_of_file "$file")" || continue
+    bytes="$(wc -c < "$file" | tr -d '[:space:]')"
+    label="$rel"
+    [[ -n "$prefix" ]] && label="$prefix/$rel"
+    log_checksum_entry "$log_file" "OUTPUT" "$sha" "$bytes" "$label"
+  done < <(find "$install_dir" -type f ! -name '.DS_Store' | sort)
+}
+
 # The converters need a Python with numpy/ml_dtypes/safetensors at 3.10 or
 # newer. Resolved by capability rather than by name: `python3` is 3.9 on a
 # stock macOS and lacks the packages, while a pinned `python3.13` fails on a
@@ -499,6 +543,10 @@ install_one() {
       fi
     fi
 
+    local checksum_log
+    checksum_log="$(checksum_log_path "$dir")"
+    mkdir -p "$(dirname "$checksum_log")"
+
     case "$source" in
       repack)
         [[ -x "$BIN" ]] || { echo "build TinyTitanRepack first: swift build -c release" >&2; return 1; }
@@ -506,10 +554,11 @@ install_one() {
         # --resume is refused when there is nothing to resume; pass it only
         # when a previous attempt left its state behind.
         if [[ -f "$MODELS/$dir.resume.json" ]]; then
-          "$BIN" --model "$name" --output "$MODELS/$dir" --resume
+          "$BIN" --model "$name" --output "$MODELS/$dir" --resume || return 1
         else
-          "$BIN" --model "$name" --output "$MODELS/$dir"
+          "$BIN" --model "$name" --output "$MODELS/$dir" || return 1
         fi
+        log_install_outputs "$MODELS/$dir" "$checksum_log" "$dir"
         ;;
       convert_qwen35moe)
         # The model's own bf16 release, quantized one shard at a time by
@@ -529,11 +578,13 @@ install_one() {
           echo "downloading and converting $preset (~70 GB fetch) -> $snap"
           "$python" "$ROOT/tools/prepare_agentworld.py" --model "$preset" --bits "$width" \
               --output "$snap" \
-              --work "$WORK/${preset}-shards" || return 1
+              --work "$WORK/${preset}-shards" \
+              --checksum-log "$checksum_log" || return 1
         fi
         echo "installing $name -> models/$dir"
         "$BIN" --input-snapshot "$snap" \
-            --model-id "$model_id" --output "$MODELS/$dir"
+            --model-id "$model_id" --output "$MODELS/$dir" || return 1
+        log_install_outputs "$MODELS/$dir" "$checksum_log" "$dir"
         ;;
       unsupported)
         # No catalogue row uses this branch. It is kept as a generic refusal

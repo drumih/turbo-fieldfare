@@ -597,5 +597,171 @@ class ConverterPathTests(unittest.TestCase):
 # happens to staging the variant left behind.
 
 
+class ChecksumLoggingTests(unittest.TestCase):
+    """Installed `.ssdai` files and converter runs log SHA-256 + UTC outside `.ssdai`."""
+
+    UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+    SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+    @staticmethod
+    def _sha256_bytes(data: bytes) -> str:
+        import hashlib
+
+        return hashlib.sha256(data).hexdigest()
+
+    @staticmethod
+    def _parse_log(path: pathlib.Path) -> list[tuple[str, str, str, int, str]]:
+        rows = []
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            if not raw.strip():
+                continue
+            stamp, stage, digest, size_s, name = raw.split("\t")
+            rows.append((stamp, stage, digest, int(size_s), name))
+        return rows
+
+    def test_repack_branch_logs_installed_files_outside_ssdai_dir(self) -> None:
+        root = pathlib.Path(tempfile.mkdtemp(prefix="tt-install-cksum-repack-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        work, models, bin_dir = root / "work", root / "models", root / "bin"
+        for d in (work, models, bin_dir):
+            d.mkdir()
+        repack = bin_dir / "TinyTitanRepack"
+        repack.write_text(
+            "#!/bin/sh\n"
+            'out=""\n'
+            "while [ $# -gt 0 ]; do\n"
+            '  case "$1" in --output) shift; out="$1" ;; esac\n'
+            "  shift\n"
+            "done\n"
+            'mkdir -p "$out/packed_experts" "$out/tokenizer"\n'
+            'printf \'{"magic":"SSDAI"}\' > "$out/manifest.json"\n'
+            'printf "weights" > "$out/model_weights.bin"\n'
+            'printf "experts" > "$out/packed_experts/layer_00.bin"\n'
+            'printf "{}" > "$out/tokenizer/tokenizer.json"\n',
+            encoding="utf-8",
+        )
+        repack.chmod(0o755)
+
+        env = dict(
+            os.environ,
+            TINYTITAN_WORK_DIR=str(work),
+            TINYTITAN_MODELS_DIR=str(models),
+            TINYTITAN_BIN_DIR=str(bin_dir),
+            TINYTITAN_SKIP_DISK_CHECK="1",
+        )
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "inkling2mini"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        install_dir = models / "inkling-2-mini_NVFP4"
+        log_path = models / ".checksums" / "inkling-2-mini_NVFP4.checksums.log"
+        self.assertTrue(log_path.is_file(), "checksum log not written outside .ssdai dir")
+        self.assertEqual(list(install_dir.rglob("*.checksums.log")), [])
+
+        rows = self._parse_log(log_path)
+        expected_rel = {
+            "inkling-2-mini_NVFP4/manifest.json": (install_dir / "manifest.json").read_bytes(),
+            "inkling-2-mini_NVFP4/model_weights.bin": (
+                install_dir / "model_weights.bin"
+            ).read_bytes(),
+            "inkling-2-mini_NVFP4/packed_experts/layer_00.bin": (
+                install_dir / "packed_experts/layer_00.bin"
+            ).read_bytes(),
+            "inkling-2-mini_NVFP4/tokenizer/tokenizer.json": (
+                install_dir / "tokenizer/tokenizer.json"
+            ).read_bytes(),
+        }
+        self.assertEqual({r[4] for r in rows}, set(expected_rel.keys()))
+        for stamp, stage, digest, size, name in rows:
+            self.assertRegex(stamp, self.UTC_RE)
+            self.assertEqual(stage, "OUTPUT")
+            self.assertRegex(digest, self.SHA256_RE)
+            self.assertEqual(digest, self._sha256_bytes(expected_rel[name]))
+            self.assertEqual(size, len(expected_rel[name]))
+
+    def test_convert_branch_passes_checksum_log_and_logs_ssdai_outputs(self) -> None:
+        root = pathlib.Path(tempfile.mkdtemp(prefix="tt-install-cksum-conv-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        work, models, bin_dir = root / "work", root / "models", root / "bin"
+        for d in (work, models, bin_dir):
+            d.mkdir()
+        argv_log = root / "converter-argv.log"
+        fake_python = root / "python"
+        fake_python.write_text(
+            "#!/bin/sh\n"
+            'case "$1" in -c) exit 0 ;; esac\n'
+            f'printf "%s\\n" "$@" > "{argv_log}"\n'
+            'out=""\n'
+            'cksum=""\n'
+            "while [ $# -gt 0 ]; do\n"
+            '  case "$1" in\n'
+            '    --output) shift; out="$1" ;;\n'
+            '    --checksum-log) shift; cksum="$1" ;;\n'
+            "  esac\n"
+            "  shift\n"
+            "done\n"
+            'mkdir -p "$out" "$(dirname "$cksum")"\n'
+            'printf "{}" > "$out/model.safetensors.index.json"\n'
+            'printf "2026-11-29T00:00:00Z\\tINPUT\\t%064d\\t10\\tconfig.json\\n" 0 >> "$cksum"\n',
+            encoding="utf-8",
+        )
+        fake_python.chmod(0o755)
+        repack = bin_dir / "TinyTitanRepack"
+        repack.write_text(
+            "#!/bin/sh\n"
+            'out=""\n'
+            "while [ $# -gt 0 ]; do\n"
+            '  case "$1" in --output) shift; out="$1" ;; esac\n'
+            "  shift\n"
+            "done\n"
+            'mkdir -p "$out"\n'
+            'printf "ssdai-weights" > "$out/model_weights.bin"\n',
+            encoding="utf-8",
+        )
+        repack.chmod(0o755)
+
+        env = dict(
+            os.environ,
+            TINYTITAN_WORK_DIR=str(work),
+            TINYTITAN_MODELS_DIR=str(models),
+            TINYTITAN_BIN_DIR=str(bin_dir),
+            TINYTITAN_PYTHON=str(fake_python),
+            TINYTITAN_SKIP_DISK_CHECK="1",
+        )
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "ornith15"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        expected_log = models / ".checksums" / "ornith-1.5_35B_A3B_4Bit.checksums.log"
+        args = argv_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--checksum-log", args)
+        idx = args.index("--checksum-log")
+        self.assertEqual(pathlib.Path(args[idx + 1]), expected_log)
+
+        # Persistent checksum log survives cleanup_staging.
+        self.assertTrue(expected_log.is_file())
+        rows = self._parse_log(expected_log)
+        self.assertEqual([r[1] for r in rows], ["INPUT", "OUTPUT"])
+        _, stage, digest, size, name = rows[1]
+        self.assertEqual(stage, "OUTPUT")
+        self.assertEqual(name, "ornith-1.5_35B_A3B_4Bit/model_weights.bin")
+        payload = (models / "ornith-1.5_35B_A3B_4Bit/model_weights.bin").read_bytes()
+        self.assertEqual(digest, self._sha256_bytes(payload))
+        self.assertEqual(size, len(payload))
+        self.assertRegex(rows[1][0], self.UTC_RE)
+
+
 if __name__ == "__main__":
     unittest.main()

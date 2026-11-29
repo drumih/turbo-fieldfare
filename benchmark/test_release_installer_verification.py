@@ -341,6 +341,31 @@ class VerifiedInstallTests(unittest.TestCase):
             with self.subTest(asset=asset):
                 self.assertIn(f"{DOWNLOAD_BASE}/{asset}.sha256", self.env.urls)
 
+    def test_both_verified_archives_are_logged_with_sha256_and_utc_timestamp(self) -> None:
+        log_path = self.env.install_root / "install-checksums.log"
+        self.assertTrue(log_path.is_file(), "install-checksums.log was not written")
+        # Must live outside any model .ssdai directory.
+        self.assertFalse((self.env.install_root / "models").exists())
+        rows = [
+            line.split("\t")
+            for line in log_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(rows), 2)
+        by_name = {}
+        for parts in rows:
+            self.assertEqual(len(parts), 5, parts)
+            stamp, stage, digest, size_s, name = parts
+            self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+            self.assertEqual(stage, "INPUT")
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            by_name[name] = (digest, int(size_s))
+        for asset in (ENGINE_ASSET, release_tools_asset()):
+            archive_path = self.env.fixture / asset
+            self.assertIn(asset, by_name)
+            self.assertEqual(by_name[asset][0], sha256_of(archive_path))
+            self.assertEqual(by_name[asset][1], archive_path.stat().st_size)
+
 
 class EngineDigestTests(unittest.TestCase):
     """A release the engine cannot be checked against is not installed."""
