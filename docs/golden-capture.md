@@ -7,9 +7,11 @@ only after a successful completion.
 
 ## Future Qwen 3.8 command
 
-The reference-only `Qwen38FlashNext` route is restored. Run this only after the
-Qwen SSDAI install is complete and carries a valid `verified-install.json` receipt.
-No model execution is part of the route restoration:
+The reference-only `Qwen38FlashNext` route is restored. `Model.load` admits exactly
+`qwen38flash` and reaches normal integrity/payload validation; a model-free regression
+test pins that path and confirms `qwen36` is still rejected at the family gate. Run this
+only after the Qwen SSDAI install is complete and carries a valid
+`verified-install.json` receipt. No model execution is part of the route restoration:
 
 ```sh
 TINYTITAN_ACT_DUMP=/Users/node1/Downloads/TTDD/captures/qwen38-tt \

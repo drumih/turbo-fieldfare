@@ -23,11 +23,8 @@ extension Model {
     /// share a descriptor, sizes and timing stats. Extracting any of them
     /// needs six or seven parameters, trading one readable sequence for
     /// several functions with unwieldy signatures.
-    /// The dense GPU engine serves exactly one family — `qwen3_5_dense` — and
-    /// takes its geometry from the install manifest, which is where the dense
-    /// family's whole architecture is declared (there is no preset: the 2B,
-    /// 4B and 9B differ in more than width). A non-dense install is refused
-    /// by name rather than run through a graph its tensors do not shape.
+    /// The reference Qwen route serves exactly `qwen38flash`; other families
+    /// are refused before receipt or payload access.
     public static func load(
         directoryURL: URL,
         device: MTLDevice,
@@ -44,12 +41,9 @@ extension Model {
         }
         let resolvedIntegrityPolicy = integrityPolicy ?? .fullSha256
 
-        // The family gate and the manifest-resolved geometry. `resolved` is
-        // the loader's own path for the dense family: no preset exists, and
-        // `from` rebuilds every convention the kernels depend on from the
-        // manifest, so each width loads at its own declared architecture.
+        // Resolve the declared Qwen geometry only after the exact family gate.
         let loadFamily = try ManifestReader.peekFamily(directoryURL: directoryURL)
-        guard loadFamily == .qwen35Dense else {
+        guard loadFamily == .qwen38flash else {
             throw ArchResolutionError.unsupportedFamily(loadFamily.rawValue)
         }
         let resolvedExpecting =
