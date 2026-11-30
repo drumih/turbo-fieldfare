@@ -72,6 +72,7 @@ package struct ServerCompletion: Equatable, Sendable {
     /// The decode loop's own stop reason, before the wire's finish_reason
     /// mapping flattens it.
     package let engineStopReason: StopReason?
+    package let generatedTokenIDs: [Int32]
 
     package init(
         content: String,
@@ -84,7 +85,8 @@ package struct ServerCompletion: Equatable, Sendable {
         unrequestedReasoning: Int = 0,
         prefillSeconds: Double = 0,
         decodeSeconds: Double = 0,
-        engineStopReason: StopReason? = nil
+        engineStopReason: StopReason? = nil,
+        generatedTokenIDs: [Int32] = []
     ) {
         self.content = content
         self.reasoning = reasoning
@@ -97,6 +99,7 @@ package struct ServerCompletion: Equatable, Sendable {
         self.prefillSeconds = prefillSeconds
         self.decodeSeconds = decodeSeconds
         self.engineStopReason = engineStopReason
+        self.generatedTokenIDs = generatedTokenIDs
     }
 }
 

@@ -87,9 +87,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
     /// The runner is single-flight per generation, so this needs no lock; it is
     /// only ever touched from the encoding task.
     var pendingDumps: [PendingActivationDump] = []
-    /// Dumped positions are `[first, first + count)`; a deep probe moves them.
-    package var activationDumpFirstPosition = 0
-    package var activationDumpPositionCount = RealForwardRunner.dumpPositionCount
+    /// Exact sorted set selected by the capture environment.
+    let activationDumpPositions: ActivationDumpPositionSet
     /// Row 0's position during a wide verify pass, for its per-row stage dumps.
     var wideVerifyDumpStart: Int?
     /// True during a wide verify pass: multi-row stages take decode's kernels.
@@ -335,6 +334,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
         self.elementwise = Self.staged(bp.elementwise, "elementwise")
         self.activationDumpDirectory =
             Self.staged(bp.activationDumpDirectory, "activationDumpDirectory")
+        self.activationDumpPositions =
+            Self.staged(bp.activationDumpPositions, "activationDumpPositions")
         self.hyperConnection = Self.staged(bp.hyperConnection, "hyperConnection")
         self.qsaIndexer = Self.staged(bp.qsaIndexer, "qsaIndexer")
         self.pleHash = Self.staged(bp.pleHash, "pleHash")

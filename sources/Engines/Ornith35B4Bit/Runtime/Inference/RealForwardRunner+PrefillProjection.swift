@@ -284,7 +284,7 @@ extension RealForwardRunner {
             try waitForCompletion(finalCB)
             recordKernelGPU(role: "prefill_head", finalCB)
             if activationDumpDirectory != nil {
-                dumpActivation(
+                try dumpActivation(
                     "prefill_logits", logits, count: cfg.vocabSize,
                     position: 0)
             }
@@ -331,10 +331,10 @@ extension RealForwardRunner {
         if activationDumpDirectory != nil {
             // The head has run and is complete, so these are the numbers the
             // reference's top-k printout compares against.
-            dumpActivation(
+            try dumpActivation(
                 "prefill_logits", logits, count: cfg.vocabSize,
                 position: 0)
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "final_normed", scratch.normed,
                 count: D, position: 0)
         }

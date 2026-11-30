@@ -86,8 +86,13 @@ public actor Session {
             return try await respond(to: messages, options: options, onEvent: onEvent)
         case .raw(let text):
             return try await runOneShot {
-                try await self.generateRaw(
+                try await self.generateRawText(
                     text: text, options: options, onEvent: onEvent)
+            }
+        case .tokenIDs(let ids):
+            return try await runOneShot {
+                try await self.generateRaw(
+                    promptIDs: ids, options: options, onEvent: onEvent)
             }
         }
     }
@@ -159,15 +164,24 @@ public actor Session {
         return summary
     }
 
-    /// A raw completion: the caller's text, tokenized with BOS and prefilled
-    /// without the chat template.
-    private func generateRaw(
+    private func generateRawText(
         text: String,
         options: GenerationOptions,
         onEvent: @escaping @Sendable (GenerationEvent) -> Void
     ) async throws -> GenerationSummary {
         guard let backend = box?.backend else { throw TinyTitanError.engineShutDown }
-        let promptIDs = try await backend.tokenizeRawPrompt(text)
+        let ids = try await backend.tokenizeRawPrompt(text)
+        return try await generateRaw(promptIDs: ids, options: options, onEvent: onEvent)
+    }
+
+    /// Pre-tokenized input is prefilled verbatim, without the chat template.
+    private func generateRaw(
+        promptIDs: [Int32],
+        options: GenerationOptions,
+        onEvent: @escaping @Sendable (GenerationEvent) -> Void
+    ) async throws -> GenerationSummary {
+        guard let backend = box?.backend else { throw TinyTitanError.engineShutDown }
+        guard !promptIDs.isEmpty else { throw GeneratorError.emptyPrompt }
         // The pre-facade CLI refused an over-long prompt before loading the
         // model; the count is known here, so it keeps that exact answer.
         guard promptIDs.count < backend.maximumContext else {

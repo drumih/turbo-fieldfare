@@ -58,6 +58,7 @@ extension RealForwardRunner {
         var prefillFinalRowHead: PrefillFinalRowHeadInt4?
         var elementwise: Elementwise??
         var activationDumpDirectory: URL??
+        var activationDumpPositions: ActivationDumpPositionSet?
         var hyperConnection: HyperConnection??
         var qsaIndexer: QSAIndexer??
         var pleHash: PLEHash??

@@ -111,6 +111,10 @@ public struct RawDecodeResult: Sendable {
     public let uncommittedBoundaryTokenIDs: [Int32]
     public var wideVerify: WideVerifyDecodeStats?
 
+    public var generatedTokenIDs: [Int32] {
+        Array(kvBackedTokenIDs.dropFirst(prefillTokens)) + uncommittedBoundaryTokenIDs
+    }
+
     public init(
         prefillTokens: Int, cachedPromptTokens: Int, computedPrefillTokens: Int,
         prefillSeconds: Double, newTokens: Int, decodeSeconds: Double, reason: StopReason,

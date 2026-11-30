@@ -343,6 +343,8 @@ extension RealForwardRunner {
         bp.activationDumpDirectory = .some(
             ProcessInfo.processInfo.environment["TINYTITAN_ACT_DUMP"]
                 .map { URL(fileURLWithPath: $0) })
+        bp.activationDumpPositions = try ActivationDumpPositionSet.fromEnvironment(
+            ProcessInfo.processInfo.environment)
         // Both gated blocks keep a whole prefill chunk resident: the write
         // gate consumes what its matching read produced, and the block runs
         // in between, so the rows cannot be streamed one at a time.

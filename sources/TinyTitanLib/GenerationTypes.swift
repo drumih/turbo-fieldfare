@@ -95,6 +95,8 @@ public struct ToolDefinition: Sendable, Equatable {
 public enum Prompt: Sendable {
     case messages([ChatMessage])
     case raw(String)
+    /// Pre-tokenized input, consumed verbatim in the caller's order.
+    case tokenIDs([Int32])
 }
 
 /// Sampling and length controls for one generation.
@@ -225,6 +227,8 @@ public struct GenerationSummary: Sendable, Equatable {
     public let decodeSeconds: Double
     /// The decode loop's own stop reason.
     public let decodeStopReason: DecodeStopReason
+    /// Sampled IDs in generation order, including a terminal stop token.
+    public let generatedTokenIDs: [Int32]
 }
 
 /// One step of a streaming generation.
@@ -262,7 +266,8 @@ extension GenerationSummary {
                     stopSequence: completion.stopSequence),
             prefillSeconds: completion.prefillSeconds,
             decodeSeconds: completion.decodeSeconds,
-            decodeStopReason: DecodeStopReason(engine: completion.engineStopReason))
+            decodeStopReason: DecodeStopReason(engine: completion.engineStopReason),
+            generatedTokenIDs: completion.generatedTokenIDs)
     }
 }
 

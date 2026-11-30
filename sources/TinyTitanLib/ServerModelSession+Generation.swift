@@ -426,7 +426,8 @@ extension ServerModelSession {
                 ? 0 : state.output.reasoning.count,
             prefillSeconds: result.prefillSeconds,
             decodeSeconds: result.decodeSeconds,
-            engineStopReason: result.reason)
+            engineStopReason: result.reason,
+            generatedTokenIDs: result.generatedTokenIDs)
     }
 
 }

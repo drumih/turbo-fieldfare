@@ -164,6 +164,40 @@ public func run(
                 break
             }
         }
+        if let capturePath = args.captureManifest {
+            let positions = try ActivationDumpPositionsForManifest.fromProcessEnvironment()
+            let manifest = GoldenCaptureManifest(
+                promptTokenIDs: args.promptIDs ?? [],
+                generatedTokenIDs: summary.generatedTokenIDs,
+                stopReason: summary.decodeStopReason.rawValue,
+                activationPositions: positions,
+                configuration: GoldenCaptureConfiguration(
+                    maxNewTokens: options.maxTokens, temperature: options.temperature,
+                    topK: options.topK == 0 ? nil : options.topK, topP: options.topP,
+                    repetitionPenalty: options.repetitionPenalty,
+                    presencePenalty: options.presencePenalty, seed: options.seed,
+                    stopStrings: options.stop),
+                runtime: GoldenCaptureRuntimeConfiguration(
+                    contextWindow: args.maxContext,
+                    prefillChunk: prefillChunkTokens.map(String.init),
+                    kvCacheBits: args.kvCachePrecision.rawValue,
+                    ropeScaling: args.ropeScalingMode.rawValue,
+                    thinkingMode: args.thinkingMode.rawValue,
+                    reasoningEffort: args.reasoningEffort?.rawValue,
+                    captureLayerLimit: ProcessInfo.processInfo.environment[
+                        "TINYTITAN_ACT_DUMP_LAYER_LIMIT"].flatMap(Int.init),
+                    captureAllLayers: ProcessInfo.processInfo.environment[
+                        "TINYTITAN_ACT_DUMP_ALL_LAYERS"] == "1",
+                    qsaBudget: ProcessInfo.processInfo.environment[
+                        "TINYTITAN_QSA_BUDGET"].flatMap(Int.init),
+                    qsaGPUSelect: ProcessInfo.processInfo.environment[
+                        "TINYTITAN_QSA_GPU_SELECT"]),
+                provenance: GoldenCaptureProvenance(
+                    engine: "TinyTitan",
+                    sourceRevision: args.captureSourceRevision ?? "",
+                    modelID: engine.descriptor.id, modelPath: modelURL.path))
+            try manifest.write(to: URL(fileURLWithPath: capturePath))
+        }
         if !args.quiet {
             let tokensPerSecond =
                 summary.decodeSeconds > 0
@@ -200,6 +234,7 @@ public func run(
 /// `--messages-file` (always templated), with concise mode folded in.
 private func buildPrompt(args: Args) throws -> Prompt {
     let concise = args.concise ? TinyTitanCore.ConcisePrompt.standard : nil
+    if let ids = args.promptIDs { return .tokenIDs(ids) }
     if let rawPrompt = args.prompt {
         // Concise mode turns the raw prompt into a one-turn conversation, the
         // same shape the pre-facade CLI rendered through the chat template.
@@ -309,4 +344,22 @@ private func readAheadAdvice(_ raw: String) -> ReadAheadAdvice? {
 func errored(_ stderr: FileHandle, _ message: String, _ code: Int32) -> RunResult {
     stderr.write(Data("error: \(message)\n".utf8))
     return RunResult(exitCode: code)
+}
+
+enum ActivationDumpPositionsForManifest {
+    static func fromProcessEnvironment() throws -> [Int] {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["TINYTITAN_ACT_DUMP"] != nil else { return [] }
+        if let raw = environment["TINYTITAN_ACT_DUMP_POSITION_SET"] {
+            return try Array(Set(raw.split(separator: ",", omittingEmptySubsequences: false).map {
+                guard let value = Int($0), value >= 0 else {
+                    throw GoldenCaptureError.invalidPositionSet(String($0))
+                }
+                return value
+            })).sorted()
+        }
+        let first = environment["TINYTITAN_ACT_DUMP_FIRST_POSITION"].flatMap(Int.init) ?? 0
+        let count = environment["TINYTITAN_ACT_DUMP_POSITIONS"].flatMap(Int.init) ?? 1
+        return Array(first..<(first + count))
+    }
 }

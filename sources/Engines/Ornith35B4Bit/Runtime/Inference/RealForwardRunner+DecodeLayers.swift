@@ -38,17 +38,17 @@ extension RealForwardRunner {
                         try finishPendingRoutedCommand(pending, waitIfNeeded: true)
                         pendingRoutedCommand = nil
                         if L <= dumpLayerLimit {
-                            dumpActivation(
+                            try dumpActivation(
                                 "L\(L - 1)_mlp_out", h2Buf,
                                 count: cfg.hiddenSize, position: position)
-                            dumpActivation(
+                            try dumpActivation(
                                 "L\(L - 1)_moe_acts", moeActs,
                                 count: cfg.topKExperts
                                     * cfg.moeIntermediateSize,
                                 position: position)
                         }
                     }
-                    dumpActivation("L\(L)_entry", hidden, count: residualWidth, position: position)
+                    try dumpActivation("L\(L)_entry", hidden, count: residualWidth, position: position)
                 }
                 let tBodyStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 let isLinear = cfg.layerIsLinear(L)
@@ -249,29 +249,29 @@ extension RealForwardRunner {
                 if activationDumpActive(position: position) && L <= dumpLayerLimit {
                     if let ple = pleBlock, cfg.ple.layerIndices.contains(L) {
                         let wide = residualWidth
-                        dumpActivation("ple_key", ple.keyBuf, count: wide, position: position)
-                        dumpActivation(
+                        try dumpActivation("ple_key", ple.keyBuf, count: wide, position: position)
+                        try dumpActivation(
                             "ple_value", ple.valueBuf, count: cfg.hiddenSize, position: position)
-                        dumpActivation(
+                        try dumpActivation(
                             "ple_key_normed", ple.keyNormed, count: wide, position: position)
-                        dumpActivation(
+                        try dumpActivation(
                             "ple_query", ple.queryNormed, count: wide, position: position)
-                        dumpActivation(
+                        try dumpActivation(
                             "ple_score", ple.scoreBuf,
                             count: cfg.hyperConnections.count, position: position)
-                        dumpActivation(
+                        try dumpActivation(
                             "ple_gate", ple.gateBuf,
                             count: cfg.hyperConnections.count, position: position)
-                        dumpActivation("ple_gated", ple.gatedBuf, count: wide, position: position)
-                        dumpActivation("ple_conv", ple.convOut, count: wide, position: position)
+                        try dumpActivation("ple_gated", ple.gatedBuf, count: wide, position: position)
+                        try dumpActivation("ple_conv", ple.convOut, count: wide, position: position)
                     }
-                    dumpActivationPrivate(
+                    try dumpActivationPrivate(
                         "L\(L)_attn_in", normed, count: cfg.hiddenSize, position: position)
-                    dumpActivation(
+                    try dumpActivation(
                         "L\(L)_attn_out", oOut, count: cfg.hiddenSize, position: position)
-                    dumpActivation(
+                    try dumpActivation(
                         "L\(L)_mlp_in", routedX, count: cfg.hiddenSize, position: position)
-                    dumpActivation(
+                    try dumpActivation(
                         "L\(L)_hidden_post_attn", hidden,
                         count: residualWidth, position: position)
                 }

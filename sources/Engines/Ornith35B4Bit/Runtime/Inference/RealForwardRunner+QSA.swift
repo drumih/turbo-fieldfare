@@ -75,6 +75,7 @@ extension RealForwardRunner {
                 commandBuffer: passthrough, hidden: out,
                 weights: weights, layer: layer,
                 position: position, eps: eps)
+            try captureQSADenseWindow(layer: layer, position: position, indexer: indexer)
             return DecodeKeySelection(mask: nil, indices: nil, count: position + 1)
         }
         // Host-KV streaming needs the selected keys on the host to gather
@@ -139,7 +140,9 @@ extension RealForwardRunner {
             // overwrites the buffer and decides the attention; any difference
             // is reported per (layer, position).
             let gpuMask = indexer.keepMaskBytes(count: position + 1)
-            let compact = indexer.selectKeysCompact(visibleKeys: position + 1)
+            let compact = try indexer.selectKeysCompact(
+                visibleKeys: position + 1,
+                failOnAllocationFailure: activationDumpDirectory != nil)
             let cpuMask = indexer.keepMaskBytes(count: position + 1)
             if gpuMask != cpuMask {
                 let diff = zip(gpuMask, cpuMask).enumerated().filter {
@@ -155,97 +158,115 @@ extension RealForwardRunner {
                         "TinyTitan qsa_select_verify ok layer=\(layer) position=\(position)\n".utf8)
                 )
             }
+            try dumpQSASnapshot(
+                layer: layer, position: position, indexer: indexer, selection: compact)
             return DecodeKeySelection(
                 mask: compact.mask, indices: compact.indices,
                 count: compact.count)
         }
-        let compact = indexer.selectKeysCompact(visibleKeys: position + 1)
-        if layer == Self.qsaSnapshotLayer {
-            dumpQSASnapshot(layer: layer, visibleKeys: position + 1)
-        }
+        let compact = try indexer.selectKeysCompact(
+                visibleKeys: position + 1,
+                failOnAllocationFailure: activationDumpDirectory != nil)
+        try dumpQSASnapshot(
+            layer: layer, position: position, indexer: indexer, selection: compact)
         return DecodeKeySelection(
             mask: compact.mask, indices: compact.indices, count: compact.count)
     }
 
-    /// The same snapshot from the chunked path, taken from its last row.
+    func captureQSADenseWindow(
+        layer: Int, position: Int, indexer: QSAIndexer
+    ) throws {
+        guard activationDumpActive(position: position), let root = activationDumpDirectory else {
+            return
+        }
+        let visible = position + 1
+        let capture = QSASelectionCapture(
+            layer: layer, position: position,
+            mask: Array(repeating: 1, count: visible),
+            compactIndices: (0..<visible).map(UInt32.init), compactCount: visible,
+            scores: [], cutMargin: nil, tiedBlocks: [])
+        try QSACaptureWriter(root: root).write(capture)
+    }
+
+    func dumpQSASnapshot(
+        layer: Int, position: Int, indexer: QSAIndexer,
+        selection: (mask: MTLBuffer?, indices: MTLBuffer?, count: Int)
+    ) throws {
+        guard activationDumpActive(position: position), let root = activationDumpDirectory else {
+            return
+        }
+        let visible = position + 1
+        let blocks = (visible - 1) / indexer.compressRatio + 1
+        let snapshot = indexer.debugSnapshot(cells: visible, blocks: blocks)
+        let indices = selection.indices.map {
+            Array(UnsafeBufferPointer(
+                start: $0.contents().bindMemory(to: UInt32.self, capacity: selection.count),
+                count: selection.count))
+        } ?? (0..<visible).map(UInt32.init)
+        let diagnostics = qsaSelectionDiagnostics(
+            mask: snapshot.keep, scores: snapshot.scores,
+            compressRatio: indexer.compressRatio)
+        try QSACaptureWriter(root: root).write(QSASelectionCapture(
+            layer: layer, position: position, mask: snapshot.keep,
+            compactIndices: indices, compactCount: selection.count,
+            scores: snapshot.scores, cutMargin: diagnostics.margin,
+            tiedBlocks: diagnostics.ties))
+    }
+
     func dumpQSAChunkSnapshot(
-        selection: QSASelection,
-        lastVisible: Int, rows: Int
-    ) {
-        guard let directory = activationDumpDirectory,
-            let indexer = qsaIndexer
-        else { return }
-        let base = (rows - 1) * selection.maskStride
-        let keep = selection.mask.contents()
-            .bindMemory(to: UInt8.self, capacity: base + lastVisible)
-        let bytes = (0..<lastVisible).map { keep[base + $0] }
-        try? Data(bytes).write(
-            to: directory.appendingPathComponent("qsa_keep.bin"))
-        let blocks = (lastVisible - 1) / indexer.compressRatio + 1
-        let scores = indexer.debugSnapshot(
-            cells: 1, blocks: indexer.scoredBlocksPerRow * rows
-        ).scores
-        let row = Array(
-            scores[
-                (rows - 1) * indexer.scoredBlocksPerRow..<(rows - 1) * indexer.scoredBlocksPerRow
-                    + blocks])
-        row.withUnsafeBufferPointer {
-            try? Data(buffer: $0).write(
-                to: directory.appendingPathComponent("qsa_scores.f32"))
+        selection: QSASelection, layer: Int, startPosition: Int, rows: Int
+    ) throws {
+        guard let root = activationDumpDirectory, let indexer = qsaIndexer else { return }
+        let mask = selection.mask.contents().bindMemory(
+            to: UInt8.self, capacity: selection.maskStride * rows)
+        let indices = selection.indices.contents().bindMemory(
+            to: UInt32.self, capacity: selection.indexStride * rows)
+        let counts = selection.counts.contents().bindMemory(to: UInt32.self, capacity: rows)
+        let allScores = indexer.debugSnapshot(
+            cells: 1, blocks: indexer.scoredBlocksPerRow * rows).scores
+        let writer = QSACaptureWriter(root: root)
+        for row in 0..<rows {
+            let position = startPosition + row
+            guard activationDumpActive(position: position) else { continue }
+            let visible = position + 1
+            let maskBase = row * selection.maskStride
+            let indexBase = row * selection.indexStride
+            let count = Int(counts[row])
+            let blocks = (visible - 1) / indexer.compressRatio + 1
+            let rowMask = (0..<visible).map { mask[maskBase + $0] }
+            let rowIndices = (0..<count).map { indices[indexBase + $0] }
+            let scoreBase = row * indexer.scoredBlocksPerRow
+            let scores = Array(allScores[scoreBase..<(scoreBase + blocks)])
+            let diagnostics = qsaSelectionDiagnostics(
+                mask: rowMask, scores: scores, compressRatio: indexer.compressRatio)
+            try writer.write(QSASelectionCapture(
+                layer: layer, position: position, mask: rowMask,
+                compactIndices: rowIndices, compactCount: count,
+                scores: scores, cutMargin: diagnostics.margin,
+                tiedBlocks: diagnostics.ties))
         }
-        writeQSACaches(
-            directory: directory, indexer: indexer,
-            visibleKeys: lastVisible, blocks: blocks)
     }
 
-    /// Writes the indexer's scores and selection for the newest query, so the
-    /// decode and prefill paths can be compared as numbers.
-    ///
-    /// Only the first full-attention layer is snapshotted, and that is the
-    /// point: later layers see inputs that have already drifted, so a
-    /// disagreement there says nothing about whether the two paths select the
-    /// same way. At the first one they have the same input, and any
-    /// difference is the selection's own.
-    func dumpQSASnapshot(layer: Int, visibleKeys: Int) {
-        guard let directory = activationDumpDirectory,
-            let indexer = qsaIndexer
-        else { return }
-        let blocks = (visibleKeys - 1) / indexer.compressRatio + 1
-        let snapshot = indexer.debugSnapshot(cells: visibleKeys, blocks: blocks)
-        try? Data(snapshot.keep).write(
-            to: directory.appendingPathComponent("qsa_keep.bin"))
-        snapshot.scores.withUnsafeBufferPointer {
-            try? Data(buffer: $0).write(
-                to: directory.appendingPathComponent("qsa_scores.f32"))
+    func qsaSelectionDiagnostics(
+        mask: [UInt8], scores: [Float], compressRatio: Int
+    ) -> (margin: Float?, ties: [[UInt32]]) {
+        var selected: [Float] = []
+        var rejected: [Float] = []
+        var groups: [Float: [UInt32]] = [:]
+        for (block, score) in scores.enumerated() {
+            let first = block * compressRatio
+            let last = min(mask.count, first + compressRatio)
+            guard first < last else { continue }
+            if mask[first..<last].contains(1) { selected.append(score) } else { rejected.append(score) }
+            groups[score, default: []].append(UInt32(block))
         }
-        writeQSACaches(
-            directory: directory, indexer: indexer,
-            visibleKeys: visibleKeys, blocks: blocks)
+        let margin = selected.min().flatMap { low in
+            rejected.max().map { high in low - high }
+        }
+        let ties = groups.values.filter { $0.count > 1 }.sorted { ($0.first ?? 0) < ($1.first ?? 0) }
+        return (margin, ties)
     }
 
-    private func writeQSACaches(
-        directory: URL, indexer: QSAIndexer,
-        visibleKeys: Int, blocks: Int
-    ) {
-        if let pooled = indexer.debugPooled(
-            layer: Self.qsaSnapshotLayer,
-            blocks: blocks)
-        {
-            pooled.withUnsafeBufferPointer {
-                try? Data(buffer: $0).write(
-                    to: directory.appendingPathComponent("qsa_pooled.f32"))
-            }
-        }
-        if let raw = indexer.debugRawKeys(
-            layer: Self.qsaSnapshotLayer,
-            count: visibleKeys)
-        {
-            raw.withUnsafeBufferPointer {
-                try? Data(buffer: $0).write(
-                    to: directory.appendingPathComponent("qsa_raw.f32"))
-            }
-        }
-    }
 }
 
 /// Fills the indexer's caches for a prefill chunk, so decode can cross the
@@ -312,7 +333,13 @@ extension RealForwardRunner {
         // everything, so no scoring pass and no barrier.
         guard let exactness = qsaExactness,
             !exactness.isDenseExact(visibleKeys: startPosition + tokens)
-        else { return nil }
+        else {
+            for row in 0..<tokens {
+                try captureQSADenseWindow(
+                    layer: layer, position: startPosition + row, indexer: indexer)
+            }
+            return nil
+        }
 
         try indexer.encodeScoresPrefill(
             commandBuffer: commandBuffer, blockInput: blockInput,
@@ -353,19 +380,15 @@ extension RealForwardRunner {
             throw ModelError.residentBufferWrapFailed
         }
         cb = next
-        let selection = indexer.selectKeysPrefill(
+        let selection = try indexer.selectKeysPrefill(
             startPosition: startPosition,
             tokens: tokens,
-            layer: layer)
-        // The chunk's last row is the one a sequential run's final decode
-        // step also produces, so it is the comparable one.
-        if activationDumpDirectory != nil, layer == Self.qsaSnapshotLayer,
-            let selection
-        {
-            dumpQSAChunkSnapshot(
-                selection: selection,
-                lastVisible: startPosition + tokens,
-                rows: tokens)
+            layer: layer,
+            failOnAllocationFailure: activationDumpDirectory != nil)
+        if activationDumpDirectory != nil, let selection {
+            try dumpQSAChunkSnapshot(
+                selection: selection, layer: layer,
+                startPosition: startPosition, rows: tokens)
         }
         return selection
     }
@@ -412,10 +435,6 @@ extension RealForwardRunner {
     func requireQSADensePrefill(visibleKeys: Int) throws {
         try requireQSAExact(visibleKeys: visibleKeys)
     }
-
-    /// The full-attention layer whose indexer state the dumps capture: the
-    /// first one, where the decode and prefill paths still share an input.
-    static let qsaSnapshotLayer = 3
 
     /// Forces the one-token-at-a-time prefill for hyper-connection families
     /// (`TINYTITAN_SEQUENTIAL_HC_PREFILL=1`). It is the reference the batched

@@ -188,16 +188,23 @@ extension QSAIndexer {
     /// mask and the caller can pass a nil index list (the window path expands
     /// `0..<visible`). Past it the list is ascending, which keeps the gathered
     /// window rows sequential.
-    func selectKeysCompact(visibleKeys: Int) -> (
-        mask: MTLBuffer?, indices: MTLBuffer?, count: Int
-    ) {
+    func selectKeysCompact(
+        visibleKeys: Int, failOnAllocationFailure: Bool = false
+    ) throws -> (mask: MTLBuffer?, indices: MTLBuffer?, count: Int) {
         guard visibleKeys > selectionWidth else {
             return (nil, nil, visibleKeys)
         }
         let mask = selectKeys(visibleKeys: visibleKeys)
-        guard (try? growCompactScratch(rows: 1, width: selectionWidth)) != nil,
-            let indexBuf = keepIndexBuf, let countBuf = keepCountBuf
-        else {
+        do {
+            try growCompactScratch(rows: 1, width: selectionWidth)
+        } catch {
+            if failOnAllocationFailure { throw error }
+            return (mask, nil, 0)
+        }
+        guard let indexBuf = keepIndexBuf, let countBuf = keepCountBuf else {
+            if failOnAllocationFailure {
+                throw ModelError.internalInconsistency(detail: "QSA compact capture allocation")
+            }
             return (mask, nil, 0)
         }
         let keep = keepBuf.contents().bindMemory(

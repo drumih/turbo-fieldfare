@@ -335,7 +335,7 @@ extension RealForwardRunner {
                 tailNanos: &prefillTailNanos,
                 activeExperts: &prefillActiveExperts)
         }
-        dumpPrefillLayerOutputs(
+        try dumpPrefillLayerOutputs(
             layer: L, scratch: scratch, tokenCount: t, hiddenSize: D,
             startPosition: startPosition)
     }
@@ -402,14 +402,14 @@ extension RealForwardRunner {
         tokenCount t: Int,
         hiddenSize D: Int,
         startPosition: Int
-    ) {
+    ) throws {
         // Debug: dump every layer's residual when asked, so a bisect can name
         // the layer where a run leaves the finite range. Off by default.
         if activationDumpActive(position: startPosition),
             ProcessInfo.processInfo
                 .environment["TINYTITAN_ACT_DUMP_ALL_LAYERS"] == "1"
         {
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_post_moe", scratch.hidden,
                 count: t * D, position: startPosition)
         }
@@ -421,16 +421,16 @@ extension RealForwardRunner {
         // decode dumps for position startPosition + i (`L{L+1}_entry`). This is
         // the wide-verify identity bisect (docs/plan-wide-verify.md, task 3).
         for row in 0..<t where activationDumpActive(position: startPosition + row) {
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_rows_after", scratch.hidden,
                 count: residualWidth, position: startPosition + row,
                 offset: row * residualWidth * MemoryLayout<Float16>.stride)
         }
         if activationDumpActive(position: startPosition), L <= dumpLayerLimit {
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_after", scratch.hidden,
                 count: t * D, position: startPosition)
-            flushDeferredDumps()
+            try flushDeferredDumps()
         }
     }
 }

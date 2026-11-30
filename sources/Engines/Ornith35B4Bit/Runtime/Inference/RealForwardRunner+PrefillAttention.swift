@@ -244,16 +244,16 @@ extension RealForwardRunner {
             yStrideElements: kvDim,
             useTwoRowProjection: useTwoRowProjection)
         if activationDumpActive(position: startPosition) {
-            dumpActivationDeferred(
+            try dumpActivationDeferred(
                 "L\(L)_in", scratch.normed,
                 count: t * D, position: startPosition)
-            dumpActivationDeferred(
+            try dumpActivationDeferred(
                 "L\(L)_qpacked", scratch.q,
                 count: t * qProjRows, position: startPosition)
-            dumpActivationDeferred(
+            try dumpActivationDeferred(
                 "L\(L)_kraw", scratch.kStage,
                 count: t * kvDim, position: startPosition)
-            dumpActivationDeferred(
+            try dumpActivationDeferred(
                 "L\(L)_vraw", scratch.vStage,
                 count: t * kvDim, position: startPosition)
         }

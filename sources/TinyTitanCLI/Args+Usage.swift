@@ -27,7 +27,7 @@ extension Args {
     public static let usage = """
         TinyTitanCLI — local text generation for Qwen-family MoE and dense models
 
-        usage: TinyTitanCLI --model <dir> (--prompt <string> | --messages-file <path>) [options]
+        usage: TinyTitanCLI --model <dir> (--prompt <string> | --prompt-ids <csv> | --messages-file <path>) [options]
                TinyTitanCLI calibrate (--model <dir> [--max-context <tokens>] [--out <path>]
                                        | --check <path>)
                TinyTitanCLI doctor [--json] [--models-dir <dir>]
@@ -48,6 +48,11 @@ extension Args {
           --model <dir>             Path to a .ssdai model directory.
           --prompt <string>         Raw-completion prompt.
           --messages-file <path>    JSON chat messages with role and content fields.
+          --prompt-ids <csv>        Ordered, non-negative token IDs; no retokenization.
+          --capture-manifest <path> Write the validated completion manifest; requires
+                                    --prompt-ids and --capture-source-revision.
+          --capture-source-revision <sha>
+                                    Exact source revision recorded in the manifest.
 
         options:
           --max-new <int>           Generated-token limit (default 1024).

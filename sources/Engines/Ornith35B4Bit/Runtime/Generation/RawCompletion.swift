@@ -31,6 +31,10 @@ public struct RawDecodeResult: Sendable {
     public let uncommittedBoundaryTokenIDs: [Int32]
     /// Wide verify's counters when the generation ran with it, else nil.
     public var wideVerify: WideVerifyDecodeStats?
+
+    public var generatedTokenIDs: [Int32] {
+        Array(kvBackedTokenIDs.dropFirst(prefillTokens)) + uncommittedBoundaryTokenIDs
+    }
 }
 
 /// Preallocated per-generation buffers (two 512 KiB vocab buffers plus a token

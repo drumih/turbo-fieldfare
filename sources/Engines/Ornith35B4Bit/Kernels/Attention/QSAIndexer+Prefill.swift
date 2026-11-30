@@ -165,8 +165,8 @@ extension QSAIndexer {
     /// budget runs out. A query inside the window keeps everything it can see.
     func selectKeysPrefill(
         startPosition: Int, tokens: Int,
-        layer: Int = -1
-    ) -> QSASelection? {
+        layer: Int = -1, failOnAllocationFailure: Bool = false
+    ) throws -> QSASelection? {
         let traceStart =
             ProcessInfo.processInfo.environment["TINYTITAN_QSA_SELECT_TRACE"] == "1"
             ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0
@@ -185,14 +185,28 @@ extension QSAIndexer {
         let lastVisible = startPosition + tokens
         guard lastVisible > selectionWidth else { return nil }
         let stride = lastVisible
-        guard (try? growKeepScratch(count: stride * tokens)) != nil else { return nil }
+        do {
+            try growKeepScratch(count: stride * tokens)
+        } catch {
+            if failOnAllocationFailure { throw error }
+            return nil
+        }
         // One index slot per key the budget can admit. The dense-window rows
         // keep `visible` keys, which is at most selectionWidth by the guard
         // above, so this width covers both branches.
         let indexWidth = selectionWidth
-        guard (try? growCompactScratch(rows: tokens, width: indexWidth)) != nil,
-            let indexBuf = keepIndexBuf, let countBuf = keepCountBuf
-        else { return nil }
+        do {
+            try growCompactScratch(rows: tokens, width: indexWidth)
+        } catch {
+            if failOnAllocationFailure { throw error }
+            return nil
+        }
+        guard let indexBuf = keepIndexBuf, let countBuf = keepCountBuf else {
+            if failOnAllocationFailure {
+                throw ModelError.internalInconsistency(detail: "QSA prefill capture allocation")
+            }
+            return nil
+        }
         let keep = keepBuf.contents().bindMemory(
             to: UInt8.self,
             capacity: stride * tokens)

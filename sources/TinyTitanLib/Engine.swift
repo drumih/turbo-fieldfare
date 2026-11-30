@@ -191,6 +191,8 @@ public actor Engine {
         switch prompt {
         case .raw(let text):
             tokenCount = tokenizer.encode(text, addBOS: true).count
+        case .tokenIDs(let ids):
+            tokenCount = ids.count
         case .messages(let messages):
             let rendered = try tokenizer.applyChatTemplate(
                 messages.map {

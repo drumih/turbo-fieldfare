@@ -126,7 +126,7 @@ extension RealForwardRunner {
         for row in 0..<rows {
             if rowLogits == nil { predictions.append(verificationArgmax(headLogits, row: row)) }
             if activationDumpActive(position: startPosition + row) {
-                dumpActivation(
+                try dumpActivation(
                     "verify_logits", headLogits, count: cfg.vocabSize,
                     position: startPosition + row,
                     offset: row * cfg.vocabSize * MemoryLayout<Float16>.stride)

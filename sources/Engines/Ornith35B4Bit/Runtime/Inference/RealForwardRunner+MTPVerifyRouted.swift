@@ -48,7 +48,7 @@ extension RealForwardRunner {
         try waitForCompletion(outcome.routedCB)
         if let start = wideVerifyDumpStart, L <= dumpLayerLimit {
             for row in 0..<rows where activationDumpActive(position: start + row) {
-                dumpActivationPrivate(
+                try dumpActivationPrivate(
                     "L\(L)_mlp_out_rows", verifyPairY[row], count: D, position: start + row)
             }
         }
@@ -97,7 +97,7 @@ extension RealForwardRunner {
             role: cfg.layerIsLinear(L)
                 ? "prefill_gdn_router"
                 : "prefill_attn_router", cb)
-        dumpVerifyStageRows(layer: L, rows: t, scratch: scratch, hiddenSize: D)
+        try dumpVerifyStageRows(layer: L, rows: t, scratch: scratch, hiddenSize: D)
 
         let idPtr = scratch.routeIDs.contents()
             .bindMemory(to: UInt32.self, capacity: t * cfg.topKExperts)
@@ -290,21 +290,21 @@ extension RealForwardRunner {
     /// the shared expert has not yet overwritten `h1`.
     private func dumpVerifyStageRows(
         layer L: Int, rows t: Int, scratch: PrefillChunkScratchBuffers, hiddenSize D: Int
-    ) {
+    ) throws {
         guard let start = wideVerifyDumpStart, L <= dumpLayerLimit else { return }
         let half = MemoryLayout<Float16>.stride
         for row in 0..<t where activationDumpActive(position: start + row) {
             let position = start + row
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_attn_in_rows", scratch.normed, count: D, position: position,
                 offset: row * D * half)
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_attn_out_rows", scratch.h1, count: D, position: position,
                 offset: row * D * half)
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_mlp_in_rows", scratch.routedX, count: D, position: position,
                 offset: row * D * half)
-            dumpActivationPrivate(
+            try dumpActivationPrivate(
                 "L\(L)_hidden_post_attn_rows", scratch.hidden, count: residualWidth,
                 position: position, offset: row * residualWidth * half)
         }

@@ -329,10 +329,10 @@ extension RealForwardRunner {
         try gatherPLERows(token: token)
         totalGatherNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tGather
         if activationDumpActive(position: position) {
-            dumpActivationToken(token, position: position)
-            dumpActivation("embed", hidden, count: residualWidth, position: position)
+            try dumpActivationToken(token, position: position)
+            try dumpActivation("embed", hidden, count: residualWidth, position: position)
             if let ple = pleBlock {
-                dumpActivation(
+                try dumpActivation(
                     "ple_embedding", ple.embedding,
                     count: cfg.ple.embedDim, position: position)
             }
@@ -381,7 +381,7 @@ extension RealForwardRunner {
                 try finishPendingRoutedCommand(pending, waitIfNeeded: true)
                 pendingRoutedCommand = nil
             }
-            dumpActivation("stack_out", hidden, count: residualWidth, position: position)
+            try dumpActivation("stack_out", hidden, count: residualWidth, position: position)
         }
         if let normalizedOut {
             // The batched head path: stop after the final norm, writing it
@@ -416,10 +416,10 @@ extension RealForwardRunner {
                 }
                 recordKernelGPU(role: "head_logits", headCB)
                 if activationDumpActive(position: position) {
-                    dumpActivation(
+                    try dumpActivation(
                         "mixer_out", normed, count: cfg.hiddenSize,
                         position: position)
-                    dumpActivation(
+                    try dumpActivation(
                         "logits", logits, count: cfg.vocabSize,
                         position: position)
                 }
@@ -427,7 +427,7 @@ extension RealForwardRunner {
                 // them: the one place a batched path and the sequential
                 // oracle can be compared as numbers rather than as text.
                 if activationDumpDirectory != nil, emitHead {
-                    dumpActivation(
+                    try dumpActivation(
                         "prefill_logits", logits,
                         count: cfg.vocabSize, position: 0)
                 }

@@ -11,6 +11,9 @@ public enum PrefillChunkChoice: Equatable, Sendable {
 public struct Args: Equatable, Sendable {
     public var model: String
     public var prompt: String?
+    public var promptIDs: [Int32]?
+    public var captureManifest: String?
+    public var captureSourceRevision: String?
     public var messagesFile: String?
     public var maxNew: Int
     public var maxContext: Int
@@ -58,6 +61,9 @@ public struct Args: Equatable, Sendable {
     public init(
         model: String,
         prompt: String? = nil,
+        promptIDs: [Int32]? = nil,
+        captureManifest: String? = nil,
+        captureSourceRevision: String? = nil,
         messagesFile: String? = nil,
         maxNew: Int = 1_024,
         maxContext: Int = 4096,
@@ -88,6 +94,9 @@ public struct Args: Equatable, Sendable {
     ) {
         self.model = model
         self.prompt = prompt
+        self.promptIDs = promptIDs
+        self.captureManifest = captureManifest
+        self.captureSourceRevision = captureSourceRevision
         self.messagesFile = messagesFile
         self.maxNew = maxNew
         self.maxContext = maxContext
@@ -146,6 +155,9 @@ extension Args {
     public static func parse(_ argv: [String]) throws -> Args {
         var model: String?
         var prompt: String?
+        var promptIDs: [Int32]?
+        var captureManifest: String?
+        var captureSourceRevision: String?
         var messagesFile: String?
         var maxNew = 1_024
         // Matches the server and the published benchmark settings. The
@@ -206,6 +218,13 @@ extension Args {
                 model = try takeValue(argv, &index, flag: flag)
             case "--prompt":
                 prompt = try takeValue(argv, &index, flag: flag)
+            case "--prompt-ids":
+                promptIDs = try GoldenCaptureManifest.parseOrderedTokenIDs(
+                    takeValue(argv, &index, flag: flag))
+            case "--capture-manifest":
+                captureManifest = try takeValue(argv, &index, flag: flag)
+            case "--capture-source-revision":
+                captureSourceRevision = try takeValue(argv, &index, flag: flag)
             case "--messages-file":
                 messagesFile = try takeValue(argv, &index, flag: flag)
             case "--max-new":
@@ -332,10 +351,15 @@ extension Args {
         }
 
         guard let model else { throw ArgsError.requiredMissing("--model") }
-        if prompt != nil && messagesFile != nil {
-            throw ArgsError.mutuallyExclusive("--prompt", "--messages-file")
+        let modes = [prompt != nil, promptIDs != nil, messagesFile != nil].filter { $0 }.count
+        if modes > 1 { throw ArgsError.mutuallyExclusive("--prompt/--prompt-ids", "--messages-file") }
+        if modes == 0 { throw ArgsError.modeMissing }
+        if (captureManifest == nil) != (captureSourceRevision == nil) {
+            throw ArgsError.requiredMissing("--capture-manifest and --capture-source-revision together")
         }
-        if prompt == nil && messagesFile == nil { throw ArgsError.modeMissing }
+        if captureManifest != nil && promptIDs == nil {
+            throw ArgsError.requiredMissing("--prompt-ids with --capture-manifest")
+        }
         if temperature > 0, topK == nil, let topP, topP < 1 {
             throw ArgsError.invalidValue(
                 flag: "--top-p",
@@ -397,6 +421,9 @@ extension Args {
         return Args(
             model: model,
             prompt: prompt,
+            promptIDs: promptIDs,
+            captureManifest: captureManifest,
+            captureSourceRevision: captureSourceRevision,
             messagesFile: messagesFile,
             maxNew: maxNew,
             maxContext: maxContext,

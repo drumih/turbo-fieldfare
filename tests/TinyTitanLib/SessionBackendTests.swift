@@ -73,6 +73,20 @@ private actor UntokenizingBackend: ServerInferenceBackend {
         #expect(captured?.renderedPromptIDs == [7, 8])
     }
 
+    @Test func explicitIDsReachTheBackendVerbatimInOrder() async throws {
+        let backend = RecordingBackend()
+        let (session, box) = makeSession(backend)
+        defer { withExtendedLifetime(box) {} }
+        do {
+            _ = try await session.respond(to: .tokenIDs([91, 4, 91, 17])) { _ in }
+            Issue.record("the recording backend throws Stop")
+        } catch is Stop {
+            // Expected: the request was recorded before the throw.
+        }
+        let captured = await backend.captured
+        #expect(captured?.renderedPromptIDs == [91, 4, 91, 17])
+    }
+
     @Test func aBackendWithoutATokenizerRefusesRawPrompts() async {
         let (session, box) = makeSession(UntokenizingBackend())
         defer { withExtendedLifetime(box) {} }
