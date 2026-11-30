@@ -182,6 +182,11 @@ public actor Session {
     ) async throws -> GenerationSummary {
         guard let backend = box?.backend else { throw TinyTitanError.engineShutDown }
         guard !promptIDs.isEmpty else { throw GeneratorError.emptyPrompt }
+        for (index, id) in promptIDs.enumerated()
+        where id < 0 || id >= descriptor.vocabularySize {
+            throw TinyTitanError.invalidPromptTokenID(
+                index: index, id: id, vocabularySize: descriptor.vocabularySize)
+        }
         // The pre-facade CLI refused an over-long prompt before loading the
         // model; the count is known here, so it keeps that exact answer.
         guard promptIDs.count < backend.maximumContext else {

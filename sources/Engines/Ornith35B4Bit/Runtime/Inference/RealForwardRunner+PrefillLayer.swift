@@ -36,6 +36,8 @@ extension RealForwardRunner {
         guard kv != nil else {
             throw PrefillError.chunkedUnsupported("chunked prefill attention requires a KV cache")
         }
+        try activationDumpPositions.writeTokens(
+            tokens, startPosition: startPosition, root: activationDumpDirectory)
         let kvPosition = kv?.position(slot: slot) ?? 0
         // Chunk-major advances the cursor per chunk, so it always equals this
         // chunk's start. Layer-major writes a whole band ahead of the cursor

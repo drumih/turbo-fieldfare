@@ -51,7 +51,7 @@ private actor UntokenizingBackend: ServerInferenceBackend {
                 box: box,
                 descriptor: ModelDescriptor(
                     id: "test", family: "qwen35_dense", contextWindow: 100,
-                    weightBytes: 0, expertCacheBytes: 0),
+                    weightBytes: 0, expertCacheBytes: 0, vocabularySize: 128),
                 reasoningProfile: ServerReasoningProfile(
                     family: "qwen35_dense", thinkingMode: .off,
                     reasoningEffort: nil, reasoningControl: .binaryThinking)),
@@ -85,6 +85,36 @@ private actor UntokenizingBackend: ServerInferenceBackend {
         }
         let captured = await backend.captured
         #expect(captured?.renderedPromptIDs == [91, 4, 91, 17])
+    }
+
+    @Test func explicitIDsRejectNegativeAndOutOfVocabularyBeforeGenerate() async throws {
+        for ids in [[-1, 0], [0, 128], [Int32.max]] {
+            let backend = RecordingBackend()
+            let (session, box) = makeSession(backend)
+            defer { withExtendedLifetime(box) {} }
+            do {
+                _ = try await session.respond(to: .tokenIDs(ids)) { _ in }
+                Issue.record("invalid IDs must not generate: \(ids)")
+            } catch TinyTitanError.invalidPromptTokenID {
+                // Expected.
+            }
+            let captured = await backend.captured
+            #expect(captured == nil, "generate ran for invalid IDs \(ids)")
+        }
+    }
+
+    @Test func explicitVocabularyBoundaryIDStillReachesGenerate() async throws {
+        let backend = RecordingBackend()
+        let (session, box) = makeSession(backend)
+        defer { withExtendedLifetime(box) {} }
+        do {
+            _ = try await session.respond(to: .tokenIDs([127])) { _ in }
+            Issue.record("the recording backend throws Stop")
+        } catch is Stop {
+            // Expected.
+        }
+        let captured = await backend.captured
+        #expect(captured?.renderedPromptIDs == [127])
     }
 
     @Test func aBackendWithoutATokenizerRefusesRawPrompts() async {

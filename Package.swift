@@ -329,6 +329,12 @@ let package = Package(
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(
+            name: "TinyTitanCLITests",
+            dependencies: ["TinyTitanCLICore", "TinyTitanCore"],
+            path: "tests/TinyTitanCLI",
+            swiftSettings: tinytitanLanguageStandard
+        ),
+        .testTarget(
             name: "TinyTitanRepackTests",
             // `TinyTitanFormat` directly: the manifest and resident-index validation
             // tests assert on those types rather than on JSON dictionaries.

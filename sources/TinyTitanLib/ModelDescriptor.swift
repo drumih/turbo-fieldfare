@@ -20,6 +20,8 @@ public struct ModelDescriptor: Sendable, Equatable {
     public let weightBytes: UInt64
     /// Bytes the resident routed-expert cache holds for this load.
     public let expertCacheBytes: UInt64
+    /// Architecture vocabulary width used to validate explicit input IDs.
+    public let vocabularySize: Int
 
     /// Package-visible so the CPU engine target can describe its load without
     /// an engine type crossing the facade.
@@ -28,12 +30,14 @@ public struct ModelDescriptor: Sendable, Equatable {
         family: String,
         contextWindow: Int,
         weightBytes: UInt64,
-        expertCacheBytes: UInt64
+        expertCacheBytes: UInt64,
+        vocabularySize: Int
     ) {
         self.id = id
         self.family = family
         self.contextWindow = contextWindow
         self.weightBytes = weightBytes
         self.expertCacheBytes = expertCacheBytes
+        self.vocabularySize = vocabularySize
     }
 }

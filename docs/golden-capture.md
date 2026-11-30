@@ -29,7 +29,10 @@ swift run TinyTitanCLI \
 
 `--prompt-ids` is comma-separated, ordered, and consumed verbatim: no BOS
 insertion, chat template, sorting, or deduplication. The prompt IDs in the
-manifest include repeated IDs in their original order. Generated IDs include
+manifest include repeated IDs in their original order. Every explicit ID is
+validated against the loaded architecture's `vocabSize` before generation or
+slot state is touched; negative IDs and IDs greater than or equal to that width
+fail with `TinyTitanError.invalidPromptTokenID`. Generated IDs include
 the terminal EOS/end-of-turn token, even though that token produces no visible
 text. `stop_position` is zero-based absolute sequence position, or null when no
 token was generated.
@@ -61,7 +64,9 @@ errors. An interrupted or failed generation has no completion manifest.
 `TINYTITAN_ACT_DUMP_POSITION_SET=9,0,3,9` selects exactly positions 0, 3, and 9;
 the manifest records `[0,3,9]`. Legacy `TINYTITAN_ACT_DUMP_FIRST_POSITION` and
 `TINYTITAN_ACT_DUMP_POSITIONS` still describe a range when no set is supplied.
-Activations remain `pos<N>/<stage>.f16`, with `token.txt` beside them.
+Activations remain `pos<N>/<stage>.f16`, with `token.txt` beside them. Every
+selected chunked-prefill row writes its token, including positions at and across
+chunk boundaries; scalar decode keeps the same layout.
 
 Every selected QSA layer and row writes `pos<N>/qsa_layer<L>.json`, not a shared
 root file. Fields are `layer`, `position`, `mask`, `compact_indices`,

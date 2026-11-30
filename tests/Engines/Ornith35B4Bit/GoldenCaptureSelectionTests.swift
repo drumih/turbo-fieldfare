@@ -69,6 +69,26 @@ import TinyTitanCore
         }
     }
 
+    @Test func prefillTokenCaptureCoversEverySelectedRowAcrossChunks() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".build/golden-capture-tests/\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let positions = try ActivationDumpPositionSet([0, 2, 3])
+        try positions.writeTokens([10, 11], startPosition: 0, root: root)
+        try positions.writeTokens([12, 13], startPosition: 2, root: root)
+        for (position, token) in [0: 10, 2: 12, 3: 13] {
+            let text = try String(
+                contentsOf: root.appendingPathComponent("pos\(position)/token.txt"),
+                encoding: .utf8)
+            #expect(text == "\(token)\n")
+        }
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: root.appendingPathComponent("pos1/token.txt").path))
+    }
+
     @Test func generatedIDsIncludeTerminalStopInOrder() {
         let result = Ornith35B4Bit.RawDecodeResult(
             prefillTokens: 2, cachedPromptTokens: 0, computedPrefillTokens: 2,

@@ -276,6 +276,7 @@ public actor Engine {
             contextWindow: session.maximumContext,
             weightBytes: manifest.files.values.reduce(UInt64(0)) { $0 + $1.size },
             expertCacheBytes: UInt64(session.expertCacheSlots) * manifest.expertStride
-                * UInt64(manifest.arch.numLayers))
+                * UInt64(manifest.arch.numLayers),
+            vocabularySize: session.model.config.vocabSize)
     }
 }

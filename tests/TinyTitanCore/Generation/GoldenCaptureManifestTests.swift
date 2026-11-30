@@ -63,6 +63,9 @@ import Testing
         var wrongPositions = manifest()
         wrongPositions.activationPositions = [3, 0, 3]
         #expect(throws: GoldenCaptureError.self) { try wrongPositions.validate() }
+        var negativeID = manifest()
+        negativeID.promptTokenIDs = [0, -1]
+        #expect(throws: GoldenCaptureError.self) { try negativeID.validate() }
         var wrongStop = manifest()
         wrongStop.stopReason = "notAStopReason"
         #expect(throws: GoldenCaptureError.self) { try wrongStop.validate() }

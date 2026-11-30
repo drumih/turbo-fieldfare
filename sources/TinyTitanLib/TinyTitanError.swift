@@ -30,6 +30,8 @@ public enum TinyTitanError: Error, Sendable {
     /// is not `[A-Za-z0-9_-]{1,64}`, parameters that are not an object schema,
     /// or parameters that are not JSON at all.
     case invalidToolDefinition(tool: String, detail: String)
+    /// An explicit prompt ID is negative or outside the loaded model's vocabulary.
+    case invalidPromptTokenID(index: Int, id: Int32, vocabularySize: Int)
     /// The prompt plus the requested completion do not fit the context window.
     case contextWindowExceeded(prompt: Int, window: Int)
     /// No usable Metal device: none on the machine, or the caller's device
@@ -61,6 +63,9 @@ extension TinyTitanError: CustomStringConvertible {
             return "unsupported model format: \(detail)"
         case .integrityFailure(let path, let detail):
             return "integrity failure for \(path): \(detail)"
+        case .invalidPromptTokenID(let index, let id, let vocabularySize):
+            return "prompt token ID \(id) at index \(index) "
+                + "is outside model vocabulary 0..<\(vocabularySize)"
         case .contextWindowExceeded(let prompt, let window):
             return "context window exceeded: prompt \(prompt) tokens, window \(window)"
         case .invalidToolDefinition(let tool, let detail):

@@ -157,6 +157,11 @@ public struct GoldenCaptureManifest: Codable, Equatable, Sendable {
             throw GoldenCaptureError.invalidManifest("unsupported schema_version \(schemaVersion)")
         }
         guard !promptTokenIDs.isEmpty else { throw GoldenCaptureError.emptyPrompt }
+        guard promptTokenIDs.allSatisfy({ $0 >= 0 }),
+            generatedTokenIDs.allSatisfy({ $0 >= 0 })
+        else {
+            throw GoldenCaptureError.invalidManifest("token IDs must be non-negative")
+        }
         guard generatedTokenCount == generatedTokenIDs.count else {
             throw GoldenCaptureError.invalidManifest("generated_token_count does not match IDs")
         }

@@ -42,6 +42,22 @@ struct ActivationDumpPositionSet: Equatable, Sendable {
     }
 
     func contains(_ position: Int) -> Bool { sorted.contains(position) }
+
+    func writeTokens(
+        _ tokens: ArraySlice<Int32>, startPosition: Int, root: URL?
+    ) throws {
+        guard let root else { return }
+        for (offset, token) in tokens.enumerated() {
+            let position = startPosition + offset
+            guard contains(position) else { continue }
+            let directory = root.appendingPathComponent("pos\(position)", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try "\(token)\n".write(
+                to: directory.appendingPathComponent("token.txt"),
+                atomically: true, encoding: .utf8)
+        }
+    }
 }
 
 struct QSASelectionCapture: Codable, Equatable, Sendable {
