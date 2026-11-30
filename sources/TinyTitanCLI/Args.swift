@@ -352,10 +352,13 @@ extension Args {
 
         guard let model else { throw ArgsError.requiredMissing("--model") }
         let modes = [prompt != nil, promptIDs != nil, messagesFile != nil].filter { $0 }.count
-        if modes > 1 { throw ArgsError.mutuallyExclusive("--prompt/--prompt-ids", "--messages-file") }
+        if modes > 1 {
+            throw ArgsError.mutuallyExclusive("--prompt/--prompt-ids", "--messages-file")
+        }
         if modes == 0 { throw ArgsError.modeMissing }
         if (captureManifest == nil) != (captureSourceRevision == nil) {
-            throw ArgsError.requiredMissing("--capture-manifest and --capture-source-revision together")
+            throw ArgsError.requiredMissing(
+                "--capture-manifest and --capture-source-revision together")
         }
         if captureManifest != nil && promptIDs == nil {
             throw ArgsError.requiredMissing("--prompt-ids with --capture-manifest")

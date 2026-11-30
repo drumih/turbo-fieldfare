@@ -185,11 +185,13 @@ public func run(
                     thinkingMode: args.thinkingMode.rawValue,
                     reasoningEffort: args.reasoningEffort?.rawValue,
                     captureLayerLimit: ProcessInfo.processInfo.environment[
-                        "TINYTITAN_ACT_DUMP_LAYER_LIMIT"].flatMap(Int.init),
+                        "TINYTITAN_ACT_DUMP_LAYER_LIMIT"
+                    ].flatMap(Int.init),
                     captureAllLayers: ProcessInfo.processInfo.environment[
                         "TINYTITAN_ACT_DUMP_ALL_LAYERS"] == "1",
                     qsaBudget: ProcessInfo.processInfo.environment[
-                        "TINYTITAN_QSA_BUDGET"].flatMap(Int.init),
+                        "TINYTITAN_QSA_BUDGET"
+                    ].flatMap(Int.init),
                     qsaGPUSelect: ProcessInfo.processInfo.environment[
                         "TINYTITAN_QSA_GPU_SELECT"]),
                 provenance: GoldenCaptureProvenance(
@@ -351,12 +353,15 @@ enum ActivationDumpPositionsForManifest {
         let environment = ProcessInfo.processInfo.environment
         guard environment["TINYTITAN_ACT_DUMP"] != nil else { return [] }
         if let raw = environment["TINYTITAN_ACT_DUMP_POSITION_SET"] {
-            return try Array(Set(raw.split(separator: ",", omittingEmptySubsequences: false).map {
-                guard let value = Int($0), value >= 0 else {
-                    throw GoldenCaptureError.invalidPositionSet(String($0))
-                }
-                return value
-            })).sorted()
+            return try Array(
+                Set(
+                    raw.split(separator: ",", omittingEmptySubsequences: false).map {
+                        guard let value = Int($0), value >= 0 else {
+                            throw GoldenCaptureError.invalidPositionSet(String($0))
+                        }
+                        return value
+                    })
+            ).sorted()
         }
         let first = environment["TINYTITAN_ACT_DUMP_FIRST_POSITION"].flatMap(Int.init) ?? 0
         let count = environment["TINYTITAN_ACT_DUMP_POSITIONS"].flatMap(Int.init) ?? 1

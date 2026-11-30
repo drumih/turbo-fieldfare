@@ -56,11 +56,13 @@ and it needs a decision recorded in the plan first.
 directory is the name of the target:
 
 - **`sources/Engines/`** — one target per engine. Three are shipped and served:
-  `Ornith35B4Bit`, `Inkling2GGUFQ4` and `Inkling2NVFP4`. The dense family
+  `Ornith35B4Bit`, `Inkling2GGUFQ4` and `Inkling2NVFP4`. `Qwen38FlashNext` is
+  restored only as a reference route for `qwen3.8-flash-next-8bitrest`, refuses MTP,
+  and is listed in `unshippedTargets` rather than presented as qualified. The dense family
   (`DenseGPU` and the six `Qwen35Dense*` variants), the old 6.x runtime and its
   `LegacyEngineAdapter` are gone: no shipped install used any of them (TT-142,
   2026-11-27 and slice (b), 2026-11-28), and `registry/registry.json` carries no
-  `unshippedTargets` row. Each engine is a standalone plugin target (TPP/1) and
+  other `unshippedTargets` row. Each engine is a standalone plugin target (TPP/1) and
   imports only `TinyTitanCore`, `TinyTitanFormat`, `TinyTitanPluginAPI`, the C
   kernels and system frameworks.
 - **`TinyTitanLib`** — the library product: the supported facade (`Engine`,

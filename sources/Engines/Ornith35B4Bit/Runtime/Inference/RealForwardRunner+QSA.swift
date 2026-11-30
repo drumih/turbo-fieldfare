@@ -165,8 +165,8 @@ extension RealForwardRunner {
                 count: compact.count)
         }
         let compact = try indexer.selectKeysCompact(
-                visibleKeys: position + 1,
-                failOnAllocationFailure: activationDumpDirectory != nil)
+            visibleKeys: position + 1,
+            failOnAllocationFailure: activationDumpDirectory != nil)
         try dumpQSASnapshot(
             layer: layer, position: position, indexer: indexer, selection: compact)
         return DecodeKeySelection(
@@ -198,19 +198,22 @@ extension RealForwardRunner {
         let visible = position + 1
         let blocks = (visible - 1) / indexer.compressRatio + 1
         let snapshot = indexer.debugSnapshot(cells: visible, blocks: blocks)
-        let indices = selection.indices.map {
-            Array(UnsafeBufferPointer(
-                start: $0.contents().bindMemory(to: UInt32.self, capacity: selection.count),
-                count: selection.count))
-        } ?? (0..<visible).map(UInt32.init)
+        let indices =
+            selection.indices.map {
+                Array(
+                    UnsafeBufferPointer(
+                        start: $0.contents().bindMemory(to: UInt32.self, capacity: selection.count),
+                        count: selection.count))
+            } ?? (0..<visible).map(UInt32.init)
         let diagnostics = qsaSelectionDiagnostics(
             mask: snapshot.keep, scores: snapshot.scores,
             compressRatio: indexer.compressRatio)
-        try QSACaptureWriter(root: root).write(QSASelectionCapture(
-            layer: layer, position: position, mask: snapshot.keep,
-            compactIndices: indices, compactCount: selection.count,
-            scores: snapshot.scores, cutMargin: diagnostics.margin,
-            tiedBlocks: diagnostics.ties))
+        try QSACaptureWriter(root: root).write(
+            QSASelectionCapture(
+                layer: layer, position: position, mask: snapshot.keep,
+                compactIndices: indices, compactCount: selection.count,
+                scores: snapshot.scores, cutMargin: diagnostics.margin,
+                tiedBlocks: diagnostics.ties))
     }
 
     func dumpQSAChunkSnapshot(
@@ -223,7 +226,8 @@ extension RealForwardRunner {
             to: UInt32.self, capacity: selection.indexStride * rows)
         let counts = selection.counts.contents().bindMemory(to: UInt32.self, capacity: rows)
         let allScores = indexer.debugSnapshot(
-            cells: 1, blocks: indexer.scoredBlocksPerRow * rows).scores
+            cells: 1, blocks: indexer.scoredBlocksPerRow * rows
+        ).scores
         let writer = QSACaptureWriter(root: root)
         for row in 0..<rows {
             let position = startPosition + row
@@ -239,11 +243,12 @@ extension RealForwardRunner {
             let scores = Array(allScores[scoreBase..<(scoreBase + blocks)])
             let diagnostics = qsaSelectionDiagnostics(
                 mask: rowMask, scores: scores, compressRatio: indexer.compressRatio)
-            try writer.write(QSASelectionCapture(
-                layer: layer, position: position, mask: rowMask,
-                compactIndices: rowIndices, compactCount: count,
-                scores: scores, cutMargin: diagnostics.margin,
-                tiedBlocks: diagnostics.ties))
+            try writer.write(
+                QSASelectionCapture(
+                    layer: layer, position: position, mask: rowMask,
+                    compactIndices: rowIndices, compactCount: count,
+                    scores: scores, cutMargin: diagnostics.margin,
+                    tiedBlocks: diagnostics.ties))
         }
     }
 
@@ -257,13 +262,19 @@ extension RealForwardRunner {
             let first = block * compressRatio
             let last = min(mask.count, first + compressRatio)
             guard first < last else { continue }
-            if mask[first..<last].contains(1) { selected.append(score) } else { rejected.append(score) }
+            if mask[first..<last].contains(1) {
+                selected.append(score)
+            } else {
+                rejected.append(score)
+            }
             groups[score, default: []].append(UInt32(block))
         }
         let margin = selected.min().flatMap { low in
             rejected.max().map { high in low - high }
         }
-        let ties = groups.values.filter { $0.count > 1 }.sorted { ($0.first ?? 0) < ($1.first ?? 0) }
+        let ties = groups.values.filter { $0.count > 1 }.sorted {
+            ($0.first ?? 0) < ($1.first ?? 0)
+        }
         return (margin, ties)
     }
 

@@ -104,11 +104,9 @@ struct RegistryTargetsTests {
         // engine has to be registered or removed, not hidden.
         let registry = try Self.registry()
         let unshipped = try #require(registry["unshippedTargets"] as? [String])
-        #expect(
-            unshipped.isEmpty,
-            "the dense family left the tree; an engine with no shipped install must be deleted, not excluded"
-        )
+        #expect(unshipped == ["Qwen38FlashNext"])
         let registered = Set(try Self.variants().compactMap { $0["target"] as? String })
+            .union(unshipped)
         let root = Self.engineDirectory("Ornith35B4Bit").deletingLastPathComponent()
         let directories = Set(
             (try FileManager.default.contentsOfDirectory(atPath: root.path))

@@ -16,8 +16,9 @@ Swift and Metal inference for large MoE text models on Apple Silicon, streaming
 routed experts from SSD so a model larger than RAM still runs.
 **The shipped matrix is Ornith 1.5 35B-A3B 4-bit and the two Inkling 2 Mini
 installs** (Q4_K_XL GGUF and NVFP4), each served by its own TPP/1 plugin; the
-engines for Qwen 3.6/3.8, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna and
-the dense Qwen 3.5 family left the tree with TT-142. **The README is the authority on which checkpoints
+engines for Qwen 3.6, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna and
+the dense Qwen 3.5 family left the tree with TT-142. This clone restores only
+`Qwen38FlashNext` as a reference-only, unqualified route that refuses MTP. **The README is the authority on which checkpoints
 and widths are supported** — it changes more often than this file, so do not
 treat any list here as the current matrix. Ornith 1.5 4-bit is the default
 golden target; 8-bit is not shipped and 6-bit is a withdrawn legacy format.
@@ -100,7 +101,8 @@ before reporting done:
 ## Layout and commands
 
 `sources/` holds one directory per SwiftPM target. `sources/Engines/` holds the
-shipped engine plugins (Ornith 1.5 4-bit, the two Inkling 2 Mini installs);
+shipped engine plugins (Ornith 1.5 4-bit, the two Inkling 2 Mini installs) plus the
+reference-only `Qwen38FlashNext` plugin;
 `sources/TinyTitanFormat/` plus
 `sources/TinyTitanKernelsC/` are the format types and C kernels. `sources/TinyTitanRepack/`, `sources/TinyTitanCLI/` and
 `sources/TinyTitanServer/` hold the installer, CLI and loopback server; each of
@@ -353,9 +355,9 @@ linters:
   input.
 - `func-length` — no function over 120 lines without an inline `lint:allow-long
   <reason>`. The ratchet file `tools/func-length-baseline.txt` carries the
-  audited exemptions (13 rows: 9 from the formatter sweep that expanded
+  audited exemptions (19 rows: 9 from the formatter sweep that expanded
   their bodies, and 4 verbatim copies of >120-line engine functions into the
-  shipped GPU variant — 7.0 duplication, spec §1.2; the as-is GGUF decoder's
+  shipped GPU variant, and 6 reference-restoration/capture rows; the as-is GGUF decoder's
   AUD-025 row was dropped when its pipeline split into per-layer helpers, and
   the four dense-GPU copies left with that engine), and the gate fails on a stale
   exemption row as well as on a new offender.

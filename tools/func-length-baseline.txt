@@ -11,3 +11,9 @@ sources/Engines/Ornith35B4Bit/Kernels/Attention/Attention.swift:encodeSplit: AUD
 sources/Engines/Ornith35B4Bit/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
 sources/Engines/Ornith35B4Bit/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
 sources/Engines/Ornith35B4Bit/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: AUD-024 copy: verbatim copy of the audited runtime engine function into the Ornith variant (7.0 duplication, spec §1.2); no logic added
+sources/Engines/Ornith35B4Bit/Runtime/Inference/RealForwardRunner+QSA.swift:encodeQSAEntryAndSelect: golden capture added fail-hard QSA serialization to the existing audited selection function
+sources/Engines/Qwen38FlashNext/Kernels/Attention/Attention.swift:encodeSplit: reference restoration: verbatim copy of the audited historical Qwen runtime function
+sources/Engines/Qwen38FlashNext/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: reference restoration: retained runtime dependency; the Qwen plugin refuses MTP
+sources/Engines/Qwen38FlashNext/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: reference restoration: verbatim copy of the audited historical Qwen runtime function
+sources/Engines/Qwen38FlashNext/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: reference restoration: verbatim copy of the audited historical Qwen runtime function
+sources/Engines/Qwen38FlashNext/Runtime/Inference/RealForwardRunner+QSA.swift:encodeQSAEntryAndSelect: reference restoration with the same fail-hard capture changes as Ornith

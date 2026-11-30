@@ -143,6 +143,16 @@ let package = Package(
             swiftSettings: tinytitanLanguageStandard
         ),
         .target(
+            name: "Qwen38FlashNext",
+            dependencies: [
+                "TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC",
+                .product(name: "Tokenizers", package: "swift-transformers"),
+                "TinyTitanPluginAPI",
+            ],
+            path: "sources/Engines/Qwen38FlashNext",
+            swiftSettings: tinytitanLanguageStandard
+        ),
+        .target(
             name: "Ornith35B4Bit",
             dependencies: [
                 "TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC",
@@ -206,7 +216,7 @@ let package = Package(
             name: "TinyTitanVariants",
             dependencies: [
                 "TinyTitanCore", "TinyTitanLib",
-                "Ornith35B4Bit", "Inkling2GGUFQ4", "Inkling2NVFP4",
+                "Ornith35B4Bit", "Qwen38FlashNext", "Inkling2GGUFQ4", "Inkling2NVFP4",
                 "TinyTitanPluginAPI", "TemplatePlugin",
             ],
             path: "sources/TinyTitanVariants",
@@ -402,6 +412,12 @@ let package = Package(
             ],
             path: "tests/Engines/Inkling2GGUFQ4",
             resources: [.copy("Fixtures")],
+            swiftSettings: tinytitanLanguageStandard
+        ),
+        .testTarget(
+            name: "Qwen38FlashNextTests",
+            dependencies: ["Qwen38FlashNext", "TinyTitanCore", "TinyTitanPluginAPI"],
+            path: "tests/Engines/Qwen38FlashNext",
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(

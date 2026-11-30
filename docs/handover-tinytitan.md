@@ -1,6 +1,11 @@
 # Handover: engine 7 plugins, phase 2 (2026-11-25, updated after TT-126, TT-124 & TT-134 slice 5)
 
 **Read this block first; every block below it is older.**
+> **Reference-clone Qwen restoration:** `Qwen38FlashNext` restores the historical
+> Qwen 3.8 Flash Next runtime solely for `qwen3.8-flash-next-8bitrest` (4-bit routed
+> experts, 8-bit remaining slots), with current raw completion and fail-hard capture.
+> It is reference-only and refuses MTP. Model execution remains blocked until the
+> install is complete and receipt-verified; no real model was run.
 > **TT-142 slice (b) done (2026-11-28):** the `CPUEngine` library promise was
 > retracted and the dense family deleted — `TinyTitanCPUEngine`, `DenseGPU`, the
 > six `Qwen35Dense*`, `DenseQwen35Plugin`, the CPU/side-engine routes and the

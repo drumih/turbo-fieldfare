@@ -48,7 +48,8 @@ extension RealForwardRunner {
                                 position: position)
                         }
                     }
-                    try dumpActivation("L\(L)_entry", hidden, count: residualWidth, position: position)
+                    try dumpActivation(
+                        "L\(L)_entry", hidden, count: residualWidth, position: position)
                 }
                 let tBodyStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 let isLinear = cfg.layerIsLinear(L)
@@ -262,7 +263,8 @@ extension RealForwardRunner {
                         try dumpActivation(
                             "ple_gate", ple.gateBuf,
                             count: cfg.hyperConnections.count, position: position)
-                        try dumpActivation("ple_gated", ple.gatedBuf, count: wide, position: position)
+                        try dumpActivation(
+                            "ple_gated", ple.gatedBuf, count: wide, position: position)
                         try dumpActivation("ple_conv", ple.convOut, count: wide, position: position)
                     }
                     try dumpActivationPrivate(

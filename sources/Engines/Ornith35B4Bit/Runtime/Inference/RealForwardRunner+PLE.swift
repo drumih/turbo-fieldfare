@@ -82,7 +82,8 @@ extension RealForwardRunner {
             cfg.ple.layerIndices.contains(layer)
         else { return }
         if activationDumpActive(position: position) {
-            try dumpActivation("L\(layer)_ple_pre", hidden, count: residualWidth, position: position)
+            try dumpActivation(
+                "L\(layer)_ple_pre", hidden, count: residualWidth, position: position)
         }
         let weights = PLEBlock.Weights(
             keyProj: projection(try model.pleKeyProj(layer: layer)),

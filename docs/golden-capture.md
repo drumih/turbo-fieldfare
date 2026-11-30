@@ -7,8 +7,9 @@ only after a successful completion.
 
 ## Future Qwen 3.8 command
 
-Run this only after the retired Qwen 3.8 route and a verified install have been
-restored; that restoration is not part of this change. From `reference-TT`:
+The reference-only `Qwen38FlashNext` route is restored. Run this only after the
+Qwen SSDAI install is complete and carries a valid `verified-install.json` receipt.
+No model execution is part of the route restoration:
 
 ```sh
 TINYTITAN_ACT_DUMP=/Users/node1/Downloads/TTDD/captures/qwen38-tt \
@@ -16,15 +17,15 @@ TINYTITAN_ACT_DUMP_POSITION_SET=0,3,9 \
 TINYTITAN_ACT_DUMP_LAYER_LIMIT=47 \
 TINYTITAN_ACT_DUMP_ALL_LAYERS=1 \
 TINYTITAN_QSA_GPU_SELECT=0 \
-swift run TinyTitanCLI \
-  --model /Users/node1/Downloads/TTDD/models/<verified-qwen38-install> \
+swift run --package-path /Users/node1/Downloads/TTDD/reference-TT TinyTitanCLI \
+  --model /Users/node1/Downloads/TTDD/models/qwen3.8-flash-next_125B_A6B_4E-8R-16N \
   --prompt-ids 151644,872,198,90 \
   --max-new 16 --max-context 32768 \
   --temperature 0 --top-k 0 --top-p 1 \
   --repetition-penalty 1 --presence-penalty 0 --seed 0 \
   --prefill-chunk 32 --kv-bits 8 \
   --capture-manifest /Users/node1/Downloads/TTDD/captures/qwen38-tt/manifest.json \
-  --capture-source-revision "$(git rev-parse HEAD)"
+  --capture-source-revision "$(git -C /Users/node1/Downloads/TTDD/reference-TT rev-parse HEAD)"
 ```
 
 `--prompt-ids` is comma-separated, ordered, and consumed verbatim: no BOS
@@ -79,8 +80,14 @@ thrown instead of producing a partial capture silently.
 
 ## Remaining limits
 
-Qwen 3.8 execution and model-derived parity evidence remain blocked on route and
-install restoration. The activation stage coverage and detail-layer limit are
+Qwen 3.8 execution and model-derived parity evidence remain blocked on a complete,
+receipt-verified install. At verification time the named directory had no
+`verified-install.json`; all 56 payload files named by its manifest were absent,
+including `model_weights.bin`, `ngram_table.bin`, 48 packed-expert layers,
+`packed_experts/layout.json`, `ple_constants.json`, and four tokenizer files. A temporary
+`.model_weights.bin.IYfWvmQ899` held 2,398,420,992 bytes against the manifest's
+5,259,474,176-byte resident payload. The route itself is restored and factory/capture
+tests are model-free. The activation stage coverage and detail-layer limit are
 otherwise unchanged: selecting a position does not imply that every prefill
 substage has a row-specific tap. GGUF stage capture keeps its separate opt-in
 format and is not converted to this manifest. No real model was run for this

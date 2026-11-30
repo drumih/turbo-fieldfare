@@ -2,6 +2,7 @@ import Foundation
 import Inkling2GGUFQ4
 import Inkling2NVFP4
 import Ornith35B4Bit
+import Qwen38FlashNext
 import TemplatePlugin
 import TinyTitanCore
 import TinyTitanPluginAPI
@@ -11,7 +12,8 @@ extension EngineFactories {
     /// first only for readability: resolution is by probe strength.
     ///
     /// `TemplatePlugin`, `Inkling2GGUFQ4Plugin`, `Inkling2NVFP4Plugin` and
-    /// `Ornith35B4BitPlugin` are standalone plugins. There is no fallback
+    /// `Ornith35B4BitPlugin`, plus reference-only `Qwen38FlashNextPlugin`, are
+    /// standalone plugins. There is no fallback
     /// adapter: an install no plugin claims is refused by name, because the
     /// shipped matrix is exactly what these plugins serve (TT-142).
     public static let builtInPlugins: [any EnginePlugin.Type] = [
@@ -19,6 +21,7 @@ extension EngineFactories {
         Inkling2GGUFQ4Plugin.self,
         Inkling2NVFP4Plugin.self,
         Ornith35B4BitPlugin.self,
+        Qwen38FlashNextPlugin.self,
     ]
 
     /// The process's registry with the built-in plugins registered. An

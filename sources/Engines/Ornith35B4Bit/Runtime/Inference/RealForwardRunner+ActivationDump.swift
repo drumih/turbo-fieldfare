@@ -52,8 +52,9 @@ extension RealForwardRunner {
             throw ModelError.internalInconsistency(
                 detail: "activation capture \(name) exceeds its source buffer")
         }
-        guard let staging = ctx.device.makeBuffer(
-            length: bytes, options: .storageModeShared)
+        guard
+            let staging = ctx.device.makeBuffer(
+                length: bytes, options: .storageModeShared)
         else {
             throw MetalError.bufferAllocationFailed("activation capture staging")
         }
