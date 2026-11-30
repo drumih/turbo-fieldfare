@@ -9,6 +9,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
     let sharedIntermediate: Int
     let routedIntermediate: Int
     let topK: Int
+    let numExperts: Int
     let routedPairMicrobatchRows: Int
     /// Rows of the widest per-token projection written into `q`: the packed
     /// [query ; gate] q_proj when `attnOutputGate`, and the gated-DeltaNet
@@ -42,6 +43,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
         self.sharedIntermediate = config.intermediateSize
         self.routedIntermediate = config.moeIntermediateSize
         self.topK = config.topKExperts
+        self.numExperts = config.numExperts
         self.routedPairMicrobatchRows = max(1, min(routedPairMicrobatchRows, 128))
         let qDim = config.numHeads * max(config.headDim, config.fullHeadDim)
         let hasLinear = config.hasLinearAttentionLayers
@@ -90,6 +92,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
     var routePartialElements: Int { chunkTokens * topK * hiddenSize }
     var routeIDElements: Int { chunkTokens * topK }
     var routeWeightElements: Int { routeIDElements }
+    var routeLogitElements: Int { chunkTokens * numExperts }
     /// One chunk of gate/up/act rows, not one row: the batched shared-expert
     /// path writes the full `chunkTokens x sharedIntermediate` GEMM output.
     var sharedExpertScratchElements: Int { chunkTokens * sharedIntermediate }
@@ -127,6 +130,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
     var sharedMetadataBytes: Int {
         routeIDElements * MemoryLayout<UInt32>.stride
             + routeWeightElements * MemoryLayout<Float16>.stride
+            + routeLogitElements * MemoryLayout<Float>.stride
     }
 
     var totalPersistentBytes: Int {
@@ -153,6 +157,7 @@ struct PrefillChunkScratchBuffers {
     let routePartials: MTLBuffer
     let routeIDs: MTLBuffer
     let routeWeights: MTLBuffer
+    let routeLogits: MTLBuffer
     let sharedGateScratch: MTLBuffer
     let sharedUpScratch: MTLBuffer
     let sharedActScratch: MTLBuffer
@@ -219,6 +224,9 @@ struct PrefillChunkScratchBuffers {
             routeWeights: try sharedBuffer(
                 layout.routeWeightElements * MemoryLayout<Float16>.stride,
                 label: "prefill.routeWeights"),
+            routeLogits: try sharedBuffer(
+                layout.routeLogitElements * MemoryLayout<Float>.stride,
+                label: "prefill.routeLogits"),
             sharedGateScratch: try privateBuffer(
                 layout.sharedExpertScratchElements,
                 label: "prefill.sharedGateScratch"),

@@ -5,6 +5,8 @@ public enum GoldenCaptureError: Error, Equatable, CustomStringConvertible {
     case invalidTokenID(String)
     case invalidManifest(String)
     case invalidPositionSet(String)
+    case missingCaptureData(String)
+    case captureBudgetExhausted(path: String, requested: Int, remaining: Int)
 
     public var description: String {
         switch self {
@@ -12,6 +14,9 @@ public enum GoldenCaptureError: Error, Equatable, CustomStringConvertible {
         case .invalidTokenID(let value): "invalid ordered token ID: \(value)"
         case .invalidManifest(let detail): "invalid golden capture manifest: \(detail)"
         case .invalidPositionSet(let detail): "invalid activation position set: \(detail)"
+        case .missingCaptureData(let detail): "missing golden capture data: \(detail)"
+        case .captureBudgetExhausted(let path, let requested, let remaining):
+            "golden capture budget exhausted writing \(path): \(requested) bytes requested, \(remaining) remain"
         }
     }
 }
@@ -61,12 +66,15 @@ public struct GoldenCaptureRuntimeConfiguration: Codable, Equatable, Sendable {
     public var captureAllLayers: Bool
     public var qsaBudget: Int?
     public var qsaGPUSelect: String?
+    public var sequentialHCPrefill: Bool
+    public var captureByteBudget: Int?
 
     public init(
         contextWindow: Int, prefillChunk: String?, kvCacheBits: Int,
         ropeScaling: String, thinkingMode: String, reasoningEffort: String?,
         captureLayerLimit: Int?, captureAllLayers: Bool,
-        qsaBudget: Int?, qsaGPUSelect: String?
+        qsaBudget: Int?, qsaGPUSelect: String?,
+        sequentialHCPrefill: Bool = false, captureByteBudget: Int? = nil
     ) {
         self.contextWindow = contextWindow
         self.prefillChunk = prefillChunk
@@ -78,6 +86,8 @@ public struct GoldenCaptureRuntimeConfiguration: Codable, Equatable, Sendable {
         self.captureAllLayers = captureAllLayers
         self.qsaBudget = qsaBudget
         self.qsaGPUSelect = qsaGPUSelect
+        self.sequentialHCPrefill = sequentialHCPrefill
+        self.captureByteBudget = captureByteBudget
     }
 
     enum CodingKeys: String, CodingKey {
@@ -87,6 +97,8 @@ public struct GoldenCaptureRuntimeConfiguration: Codable, Equatable, Sendable {
         case captureLayerLimit = "capture_layer_limit"
         case captureAllLayers = "capture_all_layers"
         case qsaBudget = "qsa_budget", qsaGPUSelect = "qsa_gpu_select"
+        case sequentialHCPrefill = "sequential_hc_prefill"
+        case captureByteBudget = "capture_byte_budget"
     }
 }
 
@@ -95,17 +107,94 @@ public struct GoldenCaptureProvenance: Codable, Equatable, Sendable {
     public var sourceRevision: String
     public var modelID: String
     public var modelPath: String
+    public var sourceSnapshotHash: String?
+    public var installManifestSHA256: String?
 
-    public init(engine: String, sourceRevision: String, modelID: String, modelPath: String) {
+    public init(
+        engine: String, sourceRevision: String, modelID: String, modelPath: String,
+        sourceSnapshotHash: String? = nil, installManifestSHA256: String? = nil
+    ) {
         self.engine = engine
         self.sourceRevision = sourceRevision
         self.modelID = modelID
         self.modelPath = modelPath
+        self.sourceSnapshotHash = sourceSnapshotHash
+        self.installManifestSHA256 = installManifestSHA256
     }
 
     enum CodingKeys: String, CodingKey {
         case engine, sourceRevision = "source_revision", modelID = "model_id"
-        case modelPath = "model_path"
+        case modelPath = "model_path", sourceSnapshotHash = "source_snapshot_hash"
+        case installManifestSHA256 = "install_manifest_sha256"
+    }
+}
+
+public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
+    public var relativePath: String
+    public var byteCount: UInt64
+    public var sha256: String
+
+    public init(relativePath: String, byteCount: UInt64, sha256: String) {
+        self.relativePath = relativePath
+        self.byteCount = byteCount
+        self.sha256 = sha256
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case relativePath = "relative_path", byteCount = "byte_count", sha256
+    }
+
+    public static func freeze(
+        root: URL, requiredPositions: [Int], qsaLayers: [Int] = [], routerLayers: [Int] = []
+    ) throws -> [GoldenCaptureArtifact] {
+        for position in requiredPositions {
+            let directory = root.appendingPathComponent("pos\(position)")
+            for name in ["token.txt", "decisions.json"] {
+                try requireFile(directory.appendingPathComponent(name))
+            }
+            for layer in qsaLayers {
+                try requireFile(directory.appendingPathComponent("qsa_layer\(layer).json"))
+            }
+            for layer in routerLayers {
+                for ext in ["u32", "f16", "f32"] {
+                    try requireFile(
+                        directory.appendingPathComponent("router_layer\(layer).\(ext)"))
+                }
+            }
+        }
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: root, includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles])
+        else {
+            throw GoldenCaptureError.missingCaptureData("cannot enumerate \(root.path)")
+        }
+        var artifacts: [GoldenCaptureArtifact] = []
+        for case let url as URL in enumerator {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                continue
+            }
+            let relative = String(url.path.dropFirst(root.path.count + 1))
+            if relative == "manifest.json" { continue }
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size else {
+                throw GoldenCaptureError.missingCaptureData("missing size for \(relative)")
+            }
+            artifacts.append(
+                GoldenCaptureArtifact(
+                    relativePath: relative, byteCount: UInt64(size),
+                    sha256: try Sha256Verifier.hashFile(at: url)))
+        }
+        return artifacts.sorted { $0.relativePath < $1.relativePath }
+    }
+
+    private static func requireFile(_ url: URL) throws {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+            !isDirectory.boolValue
+        else {
+            throw GoldenCaptureError.missingCaptureData(url.path)
+        }
     }
 }
 
@@ -122,12 +211,14 @@ public struct GoldenCaptureManifest: Codable, Equatable, Sendable {
     public var configuration: GoldenCaptureConfiguration
     public var runtime: GoldenCaptureRuntimeConfiguration
     public var provenance: GoldenCaptureProvenance
+    public var artifacts: [GoldenCaptureArtifact]
 
     public init(
         promptTokenIDs: [Int32], generatedTokenIDs: [Int32], stopReason: String,
         activationPositions: [Int], configuration: GoldenCaptureConfiguration,
         runtime: GoldenCaptureRuntimeConfiguration,
-        provenance: GoldenCaptureProvenance
+        provenance: GoldenCaptureProvenance,
+        artifacts: [GoldenCaptureArtifact] = []
     ) {
         self.promptTokenIDs = promptTokenIDs
         self.generatedTokenIDs = generatedTokenIDs
@@ -140,6 +231,7 @@ public struct GoldenCaptureManifest: Codable, Equatable, Sendable {
         self.configuration = configuration
         self.runtime = runtime
         self.provenance = provenance
+        self.artifacts = artifacts
     }
 
     public static func parseOrderedTokenIDs(_ raw: String) throws -> [Int32] {
@@ -192,6 +284,33 @@ public struct GoldenCaptureManifest: Codable, Equatable, Sendable {
 
     public func write(to url: URL) throws {
         try validate()
+        try writeValidated(to: url)
+    }
+
+    public func writeFrozen(to url: URL) throws {
+        try validate()
+        guard let snapshot = provenance.sourceSnapshotHash,
+            let manifestHash = provenance.installManifestSHA256,
+            Self.isSHA256(snapshot.replacingOccurrences(of: "sha256:", with: "")),
+            Self.isSHA256(manifestHash)
+        else {
+            throw GoldenCaptureError.invalidManifest(
+                "frozen capture requires source and install hashes")
+        }
+        guard artifacts.map(\.relativePath) == artifacts.map(\.relativePath).sorted(),
+            Set(artifacts.map(\.relativePath)).count == artifacts.count,
+            artifacts.allSatisfy({
+                !$0.relativePath.isEmpty && !$0.relativePath.hasPrefix("/")
+                    && !$0.relativePath.split(separator: "/").contains("..")
+                    && Self.isSHA256($0.sha256)
+            })
+        else {
+            throw GoldenCaptureError.invalidManifest("invalid frozen artifact list")
+        }
+        try writeValidated(to: url)
+    }
+
+    private func writeValidated(to url: URL) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
@@ -200,11 +319,16 @@ public struct GoldenCaptureManifest: Codable, Equatable, Sendable {
         try data.write(to: url, options: .atomic)
     }
 
+    private static func isSHA256(_ value: String) -> Bool {
+        value.count == 64 && value.allSatisfy { $0.isHexDigit }
+    }
+
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version", promptTokenIDs = "prompt_token_ids"
         case generatedTokenIDs = "generated_token_ids"
         case generatedTokenCount = "generated_token_count"
         case stopReason = "stop_reason", stopPosition = "stop_position"
-        case activationPositions = "activation_positions", configuration, runtime, provenance
+        case activationPositions = "activation_positions", configuration, runtime, provenance,
+            artifacts
     }
 }

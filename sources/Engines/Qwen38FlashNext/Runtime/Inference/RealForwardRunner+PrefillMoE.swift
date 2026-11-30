@@ -129,7 +129,8 @@ extension RealForwardRunner {
             numExperts: UInt32(cfg.numExperts),
             d: UInt32(D),
             topK: UInt32(cfg.topKExperts),
-            hiddenStrideElements: UInt32(D))
+            hiddenStrideElements: UInt32(D),
+            outLogits: scratch.routeLogits)
 
         cb.commit()
         try waitForCompletion(cb)
@@ -145,6 +146,8 @@ extension RealForwardRunner {
             role: cfg.layerIsLinear(L)
                 ? "prefill_gdn_router"
                 : "prefill_attn_router", cb)
+        try capturePrefillRouters(
+            layer: L, startPosition: startPosition, rows: t, scratch: scratch)
 
         let routeCount = t * cfg.topKExperts
         let idPtr = scratch.routeIDs.contents()

@@ -66,7 +66,8 @@ final class PrefillRouter {
         numExperts: UInt32,
         d: UInt32,
         topK: UInt32,
-        hiddenStrideElements: UInt32
+        hiddenStrideElements: UInt32,
+        outLogits: MTLBuffer
     ) throws {
         precondition(queryCount > 0, "queryCount must be positive")
         // Must track kPrefillRouterMaxExperts in prefill.metal: past it the
@@ -100,6 +101,7 @@ final class PrefillRouter {
         enc.setBytes(&dVar, length: MemoryLayout<UInt32>.size, index: 10)
         enc.setBytes(&topKVar, length: MemoryLayout<UInt32>.size, index: 11)
         enc.setBytes(&strideVar, length: MemoryLayout<UInt32>.size, index: 12)
+        enc.setBuffer(outLogits, offset: 0, index: 13)
         let tgWidth = min(max(Int(numExperts), 32), pso.maxTotalThreadsPerThreadgroup)
         enc.dispatchThreadgroups(
             MTLSize(width: Int(queryCount), height: 1, depth: 1),

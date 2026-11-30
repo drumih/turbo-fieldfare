@@ -353,6 +353,7 @@ kernel void prefill_router_block(
     constant uint&        D                [[buffer(10)]],
     constant uint&        top_k            [[buffer(11)]],
     constant uint&        hidden_stride    [[buffer(12)]],
+    device float*         out_logits       [[buffer(13)]],
     uint                  row              [[threadgroup_position_in_grid]],
     uint                  tid              [[thread_position_in_threadgroup]],
     uint                  tg_size          [[threads_per_threadgroup]]
@@ -411,6 +412,9 @@ kernel void prefill_router_block(
         scores[e] = acc;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint e = tid; e < NE; e += tg_size) {
+        out_logits[row * num_experts + e] = scores[e];
+    }
 
     if (tid == 0) {
         uint top_idx[kPrefillRouterMaxTopK];

@@ -61,13 +61,16 @@ extension RealForwardRunner {
                 let postAttn = try model.postAttnNorm(layer: L)
                 let sharedProj = sharedExpertProjections[L]
                 let nextRouterW: TensorView?
-                if !denseFFN, nextLayerPredictionEnabled, L + 1 < cfg.numLayers {
+                if !denseFFN, activationCapture == nil,
+                    nextLayerPredictionEnabled, L + 1 < cfg.numLayers
+                {
                     nextRouterW = try model.router(layer: L + 1)
                 } else {
                     nextRouterW = nil
                 }
                 let next2RouterW: TensorView? =
-                    (!denseFFN && Self.probe2TraceEnabled && L + 2 < cfg.numLayers)
+                    (!denseFFN && activationCapture == nil
+                        && Self.probe2TraceEnabled && L + 2 < cfg.numLayers)
                     ? try model.router(layer: L + 2) : nil
                 let residencyResources =
                     (!denseFFN && decodeExpertExecution == .gpuResidency)
@@ -225,6 +228,9 @@ extension RealForwardRunner {
                     completionClock: overlapCompletionClock)
                 let tWait = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 try waitForCompletion(tailCB)
+                if !denseFFN {
+                    try captureDecodeRouter(layer: L, position: position)
+                }
                 // After the tail wait every attention-side buffer is settled and
                 // nothing overwrites them until the next layer, so the dumps cost
                 // no extra synchronization.
@@ -278,7 +284,7 @@ extension RealForwardRunner {
                 totalCb1Nanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tCb1Start - waitNanos
                 let predictedNextLayer: [Int]
                 var predictedNextLayerWeights: [Float] = []
-                if nextLayerPredictionEnabled, L + 1 < cfg.numLayers {
+                if activationCapture == nil, nextLayerPredictionEnabled, L + 1 < cfg.numLayers {
                     let ptr = prefetchPredictionIndices.contents().bindMemory(
                         to: UInt32.self, capacity: cfg.topKExperts)
                     predictedNextLayer = (0..<cfg.topKExperts).map {
@@ -304,7 +310,7 @@ extension RealForwardRunner {
                     predictedNextLayer = []
                 }
                 let predictedNext2Layer: [Int]
-                if Self.probe2TraceEnabled, L + 2 < cfg.numLayers {
+                if activationCapture == nil, Self.probe2TraceEnabled, L + 2 < cfg.numLayers {
                     let ptr = prefetchPrediction2Indices.contents().bindMemory(
                         to: UInt32.self, capacity: cfg.topKExperts)
                     predictedNext2Layer = (0..<cfg.topKExperts).map {

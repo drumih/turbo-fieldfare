@@ -165,7 +165,27 @@ public func run(
             }
         }
         if let capturePath = args.captureManifest {
+            let environment = ProcessInfo.processInfo.environment
             let positions = try ActivationDumpPositionsForManifest.fromProcessEnvironment()
+            let install = try SSDAIManifestReader.read(directoryURL: modelURL)
+            let installManifestSHA256 = try Sha256Verifier.hashFile(
+                at: modelURL.appendingPathComponent("manifest.json"))
+            let artifacts: [GoldenCaptureArtifact]
+            if let captureRoot = environment["TINYTITAN_ACT_DUMP"] {
+                let qsaLayers =
+                    install.arch.indexerNumHeads == nil
+                    ? []
+                    : install.arch.fullAttentionLayerMask.indices.filter {
+                        install.arch.fullAttentionLayerMask[$0] == 1
+                    }
+                let routerLayers =
+                    install.arch.numExperts > 0 ? Array(0..<install.arch.numLayers) : []
+                artifacts = try GoldenCaptureArtifact.freeze(
+                    root: URL(fileURLWithPath: captureRoot), requiredPositions: positions,
+                    qsaLayers: qsaLayers, routerLayers: routerLayers)
+            } else {
+                artifacts = []
+            }
             let manifest = GoldenCaptureManifest(
                 promptTokenIDs: args.promptIDs ?? [],
                 generatedTokenIDs: summary.generatedTokenIDs,
@@ -192,13 +212,19 @@ public func run(
                     qsaBudget: ProcessInfo.processInfo.environment[
                         "TINYTITAN_QSA_BUDGET"
                     ].flatMap(Int.init),
-                    qsaGPUSelect: ProcessInfo.processInfo.environment[
-                        "TINYTITAN_QSA_GPU_SELECT"]),
+                    qsaGPUSelect: environment["TINYTITAN_QSA_GPU_SELECT"],
+                    sequentialHCPrefill: environment["TINYTITAN_SEQUENTIAL_HC_PREFILL"] == "1",
+                    captureByteBudget: environment[
+                        "TINYTITAN_ACT_DUMP_MAX_BYTES"
+                    ].flatMap(Int.init)),
                 provenance: GoldenCaptureProvenance(
                     engine: "TinyTitan",
                     sourceRevision: args.captureSourceRevision ?? "",
-                    modelID: engine.descriptor.id, modelPath: modelURL.path))
-            try manifest.write(to: URL(fileURLWithPath: capturePath))
+                    modelID: engine.descriptor.id, modelPath: modelURL.path,
+                    sourceSnapshotHash: install.sourceSnapshotHash,
+                    installManifestSHA256: installManifestSHA256),
+                artifacts: artifacts)
+            try manifest.writeFrozen(to: URL(fileURLWithPath: capturePath))
         }
         if !args.quiet {
             let tokensPerSecond =

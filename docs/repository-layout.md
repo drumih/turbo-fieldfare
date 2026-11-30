@@ -701,6 +701,12 @@ for the byid-early arm's reservation-time publication guards in the residency
 file. The new seam files `PreadExpertStreamer+ByidEarly.swift` and
 `RealForwardRunner+DecodeMoEByidEarly.swift` are new code, not splits.
 
+The Qwen FP16 capture additions moved the existing QSA prefill score projection
+closure from `RealForwardRunner+QSA.swift` into `+QSAProjection.swift`, keeping
+`encodeQSAPrefill` below the function-length ceiling without changing its call
+contract. Capture-specific stores and buffer readback live in
+`GoldenCaptureStore.swift` and `RealForwardRunner+DecisionCapture.swift`.
+
 ## Generated and local files
 `models/`, `.build/`, `.swiftpm/`, `benchmark/mock/`,
 `benchmark/benchmark-results/`, `.qwen/` (the wiki clone), `.claude/` and

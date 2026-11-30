@@ -59,6 +59,7 @@ extension RealForwardRunner {
         var elementwise: Elementwise??
         var activationDumpDirectory: URL??
         var activationDumpPositions: ActivationDumpPositionSet?
+        var activationCapture: GoldenCaptureStore??
         var hyperConnection: HyperConnection??
         var qsaIndexer: QSAIndexer??
         var pleHash: PLEHash??

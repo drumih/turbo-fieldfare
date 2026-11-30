@@ -30,9 +30,13 @@ extension RealForwardRunner {
     /// A no-op for families without PLE. The gather is 16 rows of 320 bytes —
     /// 5 KiB — which is three orders of magnitude under one token's routed
     /// expert traffic, so it is done inline rather than scheduled.
-    func gatherPLERows(token: Int32) throws {
-        guard let ple = pleBlock, let hash = pleHash, let table = ngramTable
-        else { return }
+    func gatherPLERows(token: Int32, position: Int) throws {
+        guard let ple = pleBlock, let hash = pleHash, let table = ngramTable else {
+            if pleBlock != nil, activationCapture != nil {
+                throw GoldenCaptureError.missingCaptureData("PLE hash or table")
+            }
+            return
+        }
         pleContext.insert(token, at: 0)
         if pleContext.count > hash.ngramSize {
             pleContext.removeLast(pleContext.count - hash.ngramSize)
@@ -41,6 +45,8 @@ extension RealForwardRunner {
         try table.gatherConcurrentlyRows(
             rows: rows, into: ple.embedding.contents(),
             threads: Self.pleGatherThreads)
+        try activationCapture?.capturePLE(
+            position: position, inputTokenID: token, rowIDs: rows)
     }
 
     /// Readers for one token's n-gram rows. One is the measured-off arm: a
@@ -103,9 +109,13 @@ extension RealForwardRunner {
     /// Unlike decode, the context for row `i` is the chunk's own tokens plus
     /// whatever preceded the chunk, so this walks the chunk in order and
     /// leaves `pleContext` positioned for the next one.
-    func gatherPLERowsPrefill(tokens: ArraySlice<Int32>) throws {
-        guard let ple = pleBlock, let hash = pleHash, let table = ngramTable
-        else { return }
+    func gatherPLERowsPrefill(tokens: ArraySlice<Int32>, startPosition: Int) throws {
+        guard let ple = pleBlock, let hash = pleHash, let table = ngramTable else {
+            if pleBlock != nil, activationCapture != nil {
+                throw GoldenCaptureError.missingCaptureData("PLE hash or table")
+            }
+            return
+        }
         // The gather writes `tokens.count` rows into `ple.embedding`, which is
         // `embedDim * ple.maxRows`. The scratch guard at the chunk entry bounds
         // the caller's chunk, not this buffer: `PrefillRuntimeConfig.production`
@@ -137,6 +147,13 @@ extension RealForwardRunner {
         // prefill side was invisible, so its cost could only be extrapolated
         // from a micro-benchmark rather than read off a run.
         totalGatherNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tGather
+        if let activationCapture {
+            for (offset, token) in tokens.enumerated() {
+                try activationCapture.capturePLE(
+                    position: startPosition + offset, inputTokenID: token,
+                    rowIDs: batches[offset])
+            }
+        }
     }
 
     /// Encodes the n-gram block over a whole prefill chunk.

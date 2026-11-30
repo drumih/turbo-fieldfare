@@ -36,8 +36,9 @@ extension RealForwardRunner {
         guard kv != nil else {
             throw PrefillError.chunkedUnsupported("chunked prefill attention requires a KV cache")
         }
-        try activationDumpPositions.writeTokens(
-            tokens, startPosition: startPosition, root: activationDumpDirectory)
+        if let activationCapture {
+            try activationCapture.writeTokens(tokens, startPosition: startPosition)
+        }
         let kvPosition = kv?.position(slot: slot) ?? 0
         // Chunk-major advances the cursor per chunk, so it always equals this
         // chunk's start. Layer-major writes a whole band ahead of the cursor
@@ -120,7 +121,7 @@ extension RealForwardRunner {
         }
         // The n-gram rows depend only on token ids, so the whole chunk's
         // gather runs before any layer needs it.
-        try gatherPLERowsPrefill(tokens: tokens)
+        try gatherPLERowsPrefill(tokens: tokens, startPosition: startPosition)
 
         guard var cb = ctx.queue.makeCommandBuffer() else {
             throw ModelError.residentBufferWrapFailed

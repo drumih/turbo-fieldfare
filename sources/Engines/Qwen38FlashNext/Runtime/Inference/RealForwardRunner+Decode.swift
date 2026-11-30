@@ -326,7 +326,7 @@ extension RealForwardRunner {
         // the gather can run here, before any layer needs it.
         predictivePrefetch?.beginToken()
         let tGather = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        try gatherPLERows(token: token)
+        try gatherPLERows(token: token, position: position)
         totalGatherNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tGather
         if activationDumpActive(position: position) {
             try dumpActivationToken(token, position: position)

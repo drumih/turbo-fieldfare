@@ -33,6 +33,10 @@ extension RealForwardRunner {
     }
 
     func dumpActivationToken(_ token: Int32, position: Int) throws {
+        if let activationCapture {
+            try activationCapture.recordToken(token, position: position)
+            return
+        }
         guard let directory = try activationDumpDirectory(position: position) else { return }
         try "\(token)\n".write(
             to: directory.appendingPathComponent("token.txt"),
@@ -115,6 +119,11 @@ extension RealForwardRunner {
                     + "the buffer holds \(buffer.length)")
         }
         let data = Data(bytes: buffer.contents().advanced(by: offset), count: bytes)
-        try data.write(to: directory.appendingPathComponent("\(name).f16"), options: .atomic)
+        if let activationCapture {
+            try activationCapture.write(
+                data, relativePath: "pos\(position)/\(name).f16")
+        } else {
+            try data.write(to: directory.appendingPathComponent("\(name).f16"), options: .atomic)
+        }
     }
 }

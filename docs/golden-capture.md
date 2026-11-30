@@ -18,6 +18,8 @@ TINYTITAN_ACT_DUMP=/Users/node1/Downloads/TTDD/captures/qwen38-tt \
 TINYTITAN_ACT_DUMP_POSITION_SET=0,3,9 \
 TINYTITAN_ACT_DUMP_LAYER_LIMIT=47 \
 TINYTITAN_ACT_DUMP_ALL_LAYERS=1 \
+TINYTITAN_ACT_DUMP_MAX_BYTES=68719476736 \
+TINYTITAN_SEQUENTIAL_HC_PREFILL=1 \
 TINYTITAN_QSA_GPU_SELECT=0 \
 swift run --package-path /Users/node1/Downloads/TTDD/reference-TT TinyTitanCLI \
   --model /Users/node1/Downloads/TTDD/models/qwen3.8-flash-next_125B_A6B_4E-8R-16N \
@@ -25,7 +27,7 @@ swift run --package-path /Users/node1/Downloads/TTDD/reference-TT TinyTitanCLI \
   --max-new 16 --max-context 32768 \
   --temperature 0 --top-k 0 --top-p 1 \
   --repetition-penalty 1 --presence-penalty 0 --seed 0 \
-  --prefill-chunk 32 --kv-bits 8 \
+  --prefill-chunk 1 --kv-bits 16 \
   --capture-manifest /Users/node1/Downloads/TTDD/captures/qwen38-tt/manifest.json \
   --capture-source-revision "$(git -C /Users/node1/Downloads/TTDD/reference-TT rev-parse HEAD)"
 ```
@@ -55,9 +57,14 @@ JSON uses snake_case and sorted keys. Required top-level fields:
   `repetition_penalty`, `presence_penalty`, `seed`, and `stop_strings`.
 - `runtime`: `context_window`, resolved `prefill_chunk`, `kv_cache_bits`,
   `rope_scaling`, `thinking_mode`, `reasoning_effort`, `capture_layer_limit`,
-  `capture_all_layers`, `qsa_budget`, and `qsa_gpu_select`.
-- `provenance`: `engine` (`TinyTitan`), exact `source_revision`, `model_id`, and
-  absolute `model_path`.
+  `capture_all_layers`, `qsa_budget`, `qsa_gpu_select`,
+  `sequential_hc_prefill`, and `capture_byte_budget`.
+- `provenance`: `engine` (`TinyTitan`), exact TT `source_revision`, `model_id`,
+  absolute `model_path`, the checkpoint's `source_snapshot_hash`, and the
+  installed `manifest.json` SHA-256 in `install_manifest_sha256`.
+- `artifacts`: path-sorted `relative_path`, `byte_count`, and streaming SHA-256
+  records for every capture file. Freezing refuses missing selected-position
+  token, decision, QSA, or router records. The manifest itself is excluded.
 
 Writing validates these invariants and propagates directory, encoding, and write
 errors. An interrupted or failed generation has no completion manifest.
@@ -78,7 +85,21 @@ serialize an all-ones mask and complete compact indices, with empty scores and
 null margin. Sparse margins are the lowest selected block score minus the
 highest rejected block score; tied blocks contain ascending zero-based block
 IDs with exactly equal scores. Capture-mode allocation and write failures are
-thrown instead of producing a partial capture silently.
+thrown instead of producing a partial capture silently. Probe scores include the
+dense-exact window. Selected cell IDs are validated as exactly the ascending
+set indicated by the mask.
+
+Each routed probe layer writes `pos<N>/router_layer<L>.u32` (expert IDs),
+`.f16` (routing weights), and `.f32` (all raw router logits). Each PLE probe
+writes `ple.json` with its exact `input_token_id` and ordered `row_ids`. Every
+executed position, including nonprobes, writes `decisions.json` with its input
+token, per-layer router IDs, QSA selected cell IDs, and PLE row/token IDs;
+nonprobes write no router payloads, QSA score files, or activation tensors.
+All writes share the positive `TINYTITAN_ACT_DUMP_MAX_BYTES` budget. Missing
+buffers, inconsistent counts/IDs, and budget exhaustion fail the generation.
+For the FP16 parity route, use `--kv-bits 16` and
+`TINYTITAN_SEQUENTIAL_HC_PREFILL=1`; trace-only next-layer router probes are
+suppressed during capture so they cannot overwrite authoritative logits.
 
 ## Remaining limits
 

@@ -15,13 +15,21 @@ import Testing
                 repetitionPenalty: 1, presencePenalty: 0, seed: 7,
                 stopStrings: ["END"]),
             runtime: GoldenCaptureRuntimeConfiguration(
-                contextWindow: 32_768, prefillChunk: "32", kvCacheBits: 8,
+                contextWindow: 32_768, prefillChunk: "1", kvCacheBits: 16,
                 ropeScaling: "none", thinkingMode: "off", reasoningEffort: nil,
                 captureLayerLimit: 47, captureAllLayers: true,
-                qsaBudget: 2_048, qsaGPUSelect: "0"),
+                qsaBudget: 2_048, qsaGPUSelect: "0",
+                sequentialHCPrefill: true, captureByteBudget: 65_536),
             provenance: GoldenCaptureProvenance(
                 engine: "TinyTitan", sourceRevision: "9d8f4427",
-                modelID: "synthetic", modelPath: "/fixture/model"))
+                modelID: "synthetic", modelPath: "/fixture/model",
+                sourceSnapshotHash: "sha256:" + String(repeating: "a", count: 64),
+                installManifestSHA256: String(repeating: "b", count: 64)),
+            artifacts: [
+                GoldenCaptureArtifact(
+                    relativePath: "pos0/decisions.json", byteCount: 3,
+                    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            ])
     }
 
     @Test func orderedTokenIDsAndTerminalStopSurviveJSONRoundTrip() throws {
@@ -44,6 +52,15 @@ import Testing
         #expect(object["runtime"] != nil)
         #expect(decoded.runtime.captureLayerLimit == 47)
         #expect(decoded.runtime.qsaBudget == 2_048)
+        #expect(decoded.runtime.kvCacheBits == 16)
+        #expect(decoded.runtime.prefillChunk == "1")
+        #expect(decoded.runtime.sequentialHCPrefill)
+        #expect(decoded.runtime.captureByteBudget == 65_536)
+        #expect(
+            decoded.provenance.sourceSnapshotHash == "sha256:" + String(repeating: "a", count: 64))
+        #expect(decoded.provenance.installManifestSHA256 == String(repeating: "b", count: 64))
+        #expect(decoded.artifacts.map(\.relativePath) == ["pos0/decisions.json"])
+        #expect(object["artifacts"] != nil)
     }
 
     @Test func tokenIDParserPreservesOrderAndRejectsInvalidInput() throws {
@@ -69,6 +86,33 @@ import Testing
         var wrongStop = manifest()
         wrongStop.stopReason = "notAStopReason"
         #expect(throws: GoldenCaptureError.self) { try wrongStop.validate() }
+    }
+
+    @Test func frozenCaptureHashesFilesAndRequiresEveryProbeRecord() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".build/golden-capture-tests/\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let probe = root.appendingPathComponent("pos0")
+        try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: true)
+        try Data("abc".utf8).write(to: probe.appendingPathComponent("token.txt"))
+        try Data("decision".utf8).write(to: probe.appendingPathComponent("decisions.json"))
+        let artifacts = try GoldenCaptureArtifact.freeze(root: root, requiredPositions: [0])
+        let token = try #require(artifacts.first(where: { $0.relativePath == "pos0/token.txt" }))
+        #expect(token.byteCount == 3)
+        #expect(token.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureArtifact.freeze(root: root, requiredPositions: [0, 2])
+        }
+    }
+
+    @Test func frozenManifestRejectsMissingHashes() throws {
+        var missing = manifest()
+        missing.provenance.installManifestSHA256 = nil
+        #expect(throws: GoldenCaptureError.self) {
+            try missing.writeFrozen(to: URL(fileURLWithPath: "/unused"))
+        }
     }
 
     @Test func completionManifestWriteFailurePropagates() throws {

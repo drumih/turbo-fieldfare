@@ -63,18 +63,33 @@ extension RealForwardRunner {
         let weights = try indexerWeights(layer: layer)
         let selecting = qsaSelectionNeeded(layer: layer, position: position)
         guard selecting else {
-            // Inside the window nothing is selected, so there is nothing to
-            // read back and no reason to break the pipeline: the entry and
-            // the key append ride the layer's own command buffer.
-            try encodeResidualEntryDecode(
-                commandBuffer: passthrough,
-                hidden: hidden, norm: norm, out: out,
-                sublayer: .attention, layer: layer,
-                eps: eps)
-            try indexer.encodeAppendKey(
-                commandBuffer: passthrough, hidden: out,
-                weights: weights, layer: layer,
-                position: position, eps: eps)
+            if activationDumpActive(position: position) {
+                guard
+                    try runSync({ cb in
+                        try encodeResidualEntryDecode(
+                            commandBuffer: cb, hidden: hidden, norm: norm, out: out,
+                            sublayer: .attention, layer: layer, eps: eps)
+                        try indexer.encodeAppendKey(
+                            commandBuffer: cb, hidden: out, weights: weights,
+                            layer: layer, position: position, eps: eps)
+                        try indexer.encodeScores(
+                            commandBuffer: cb, hidden: out, weights: weights,
+                            layer: layer, position: position, eps: eps)
+                    }) != nil
+                else {
+                    throw ModelError.residentBufferWrapFailed
+                }
+            } else {
+                try encodeResidualEntryDecode(
+                    commandBuffer: passthrough,
+                    hidden: hidden, norm: norm, out: out,
+                    sublayer: .attention, layer: layer,
+                    eps: eps)
+                try indexer.encodeAppendKey(
+                    commandBuffer: passthrough, hidden: out,
+                    weights: weights, layer: layer,
+                    position: position, eps: eps)
+            }
             try captureQSADenseWindow(layer: layer, position: position, indexer: indexer)
             return DecodeKeySelection(mask: nil, indices: nil, count: position + 1)
         }
@@ -176,25 +191,25 @@ extension RealForwardRunner {
     func captureQSADenseWindow(
         layer: Int, position: Int, indexer: QSAIndexer
     ) throws {
-        guard activationDumpActive(position: position), let root = activationDumpDirectory else {
-            return
-        }
+        guard let capture = activationCapture else { return }
         let visible = position + 1
-        let capture = QSASelectionCapture(
+        let blocks = (visible - 1) / indexer.compressRatio + 1
+        let scores =
+            activationDumpActive(position: position)
+            ? indexer.debugSnapshot(cells: 0, blocks: blocks).scores : []
+        let record = QSASelectionCapture(
             layer: layer, position: position,
             mask: Array(repeating: 1, count: visible),
             compactIndices: (0..<visible).map(UInt32.init), compactCount: visible,
-            scores: [], cutMargin: nil, tiedBlocks: [])
-        try QSACaptureWriter(root: root).write(capture)
+            scores: scores, cutMargin: nil, tiedBlocks: [])
+        try capture.captureQSA(record)
     }
 
     func dumpQSASnapshot(
         layer: Int, position: Int, indexer: QSAIndexer,
         selection: (mask: MTLBuffer?, indices: MTLBuffer?, count: Int)
     ) throws {
-        guard activationDumpActive(position: position), let root = activationDumpDirectory else {
-            return
-        }
+        guard let capture = activationCapture else { return }
         let visible = position + 1
         let blocks = (visible - 1) / indexer.compressRatio + 1
         let snapshot = indexer.debugSnapshot(cells: visible, blocks: blocks)
@@ -208,7 +223,7 @@ extension RealForwardRunner {
         let diagnostics = qsaSelectionDiagnostics(
             mask: snapshot.keep, scores: snapshot.scores,
             compressRatio: indexer.compressRatio)
-        try QSACaptureWriter(root: root).write(
+        try capture.captureQSA(
             QSASelectionCapture(
                 layer: layer, position: position, mask: snapshot.keep,
                 compactIndices: indices, compactCount: selection.count,
@@ -219,7 +234,7 @@ extension RealForwardRunner {
     func dumpQSAChunkSnapshot(
         selection: QSASelection, layer: Int, startPosition: Int, rows: Int
     ) throws {
-        guard let root = activationDumpDirectory, let indexer = qsaIndexer else { return }
+        guard let capture = activationCapture, let indexer = qsaIndexer else { return }
         let mask = selection.mask.contents().bindMemory(
             to: UInt8.self, capacity: selection.maskStride * rows)
         let indices = selection.indices.contents().bindMemory(
@@ -228,10 +243,8 @@ extension RealForwardRunner {
         let allScores = indexer.debugSnapshot(
             cells: 1, blocks: indexer.scoredBlocksPerRow * rows
         ).scores
-        let writer = QSACaptureWriter(root: root)
         for row in 0..<rows {
             let position = startPosition + row
-            guard activationDumpActive(position: position) else { continue }
             let visible = position + 1
             let maskBase = row * selection.maskStride
             let indexBase = row * selection.indexStride
@@ -243,7 +256,7 @@ extension RealForwardRunner {
             let scores = Array(allScores[scoreBase..<(scoreBase + blocks)])
             let diagnostics = qsaSelectionDiagnostics(
                 mask: rowMask, scores: scores, compressRatio: indexer.compressRatio)
-            try writer.write(
+            try capture.captureQSA(
                 QSASelectionCapture(
                     layer: layer, position: position, mask: rowMask,
                     compactIndices: rowIndices, compactCount: count,
@@ -340,11 +353,16 @@ extension RealForwardRunner {
             startPosition: startPosition,
             tokens: tokens, eps: eps)
 
-        // Nothing to choose while the chunk's longest query still sees
-        // everything, so no scoring pass and no barrier.
-        guard let exactness = qsaExactness,
-            !exactness.isDenseExact(visibleKeys: startPosition + tokens)
-        else {
+        let denseExact =
+            qsaExactness.map {
+                $0.isDenseExact(visibleKeys: startPosition + tokens)
+            } ?? false
+        let needsDenseScores =
+            denseExact
+            && (0..<tokens).contains {
+                activationDumpActive(position: startPosition + $0)
+            }
+        if denseExact && !needsDenseScores {
             for row in 0..<tokens {
                 try captureQSADenseWindow(
                     layer: layer, position: startPosition + row, indexer: indexer)
@@ -352,35 +370,10 @@ extension RealForwardRunner {
             return nil
         }
 
-        try indexer.encodeScoresPrefill(
-            commandBuffer: commandBuffer, blockInput: blockInput,
+        try encodeQSAPrefillScores(
+            indexer: indexer, commandBuffer: commandBuffer, blockInput: blockInput,
             weights: weights, layer: layer,
-            startPosition: startPosition, tokens: tokens, eps: eps,
-            project: { cb, view, x, y, rows, columns, count in
-                // Same promoted-projection branch as the key path above.
-                if view.dtype == 1 {
-                    let half = MemoryLayout<Float16>.stride
-                    for row in 0..<count {
-                        try self.bf16Projection.encode(
-                            commandBuffer: cb,
-                            weights: view.buffer, weightsOffset: Int(view.offset),
-                            x: x, xOffset: row * columns * half,
-                            y: y, yOffset: row * rows * half,
-                            m: UInt32(rows), n: UInt32(columns))
-                    }
-                    return
-                }
-                try self.prefillQMM.encode(
-                    commandBuffer: cb,
-                    weights: view.buffer,
-                    weightsOffset: Int(view.offset),
-                    scales: view.buffer,
-                    scalesOffset: Int(view.scaleOffset),
-                    biases: view.buffer,
-                    biasesOffset: Int(view.biasOffset),
-                    x: x, y: y,
-                    t: count, n: rows, k: columns)
-            })
+            startPosition: startPosition, tokens: tokens, eps: eps)
         // The selection is a host computation over the scores, so the chunk's
         // command buffer has to land first. The same barrier the routed MoE
         // already takes for its route readback, one layer earlier.
@@ -391,6 +384,13 @@ extension RealForwardRunner {
             throw ModelError.residentBufferWrapFailed
         }
         cb = next
+        if denseExact {
+            for row in 0..<tokens {
+                try captureQSADenseWindow(
+                    layer: layer, position: startPosition + row, indexer: indexer)
+            }
+            return nil
+        }
         let selection = try indexer.selectKeysPrefill(
             startPosition: startPosition,
             tokens: tokens,

@@ -28,7 +28,8 @@ extension RealForwardRunner {
                 perExpertScaleOffset: perExpertScale.offset,
                 outIndices: scratch.routeIDs, outWeights: scratch.routeWeights,
                 queryCount: UInt32(t), numExperts: UInt32(cfg.numExperts),
-                d: UInt32(D), topK: UInt32(topK), hiddenStrideElements: UInt32(D))
+                d: UInt32(D), topK: UInt32(topK), hiddenStrideElements: UInt32(D),
+                outLogits: scratch.routeLogits)
             return
         }
         let half = MemoryLayout<Float16>.stride

@@ -340,11 +340,20 @@ extension RealForwardRunner {
             || cfg.sharedExpertGated
             || cfg.hasLinearAttentionLayers
         bp.elementwise = .some(needsElementwise ? try Elementwise(context: context) : nil)
-        bp.activationDumpDirectory = .some(
-            ProcessInfo.processInfo.environment["TINYTITAN_ACT_DUMP"]
-                .map { URL(fileURLWithPath: $0) })
-        bp.activationDumpPositions = try ActivationDumpPositionSet.fromEnvironment(
-            ProcessInfo.processInfo.environment)
+        let captureEnvironment = ProcessInfo.processInfo.environment
+        let captureRoot = captureEnvironment["TINYTITAN_ACT_DUMP"].map {
+            URL(fileURLWithPath: $0)
+        }
+        let capturePositions = try ActivationDumpPositionSet.fromEnvironment(
+            captureEnvironment)
+        bp.activationDumpDirectory = .some(captureRoot)
+        bp.activationDumpPositions = capturePositions
+        bp.activationCapture = .some(
+            try captureRoot.map { root in
+                try GoldenCaptureStore.fromEnvironment(
+                    root: root, positions: capturePositions,
+                    environment: captureEnvironment)
+            })
         // Both gated blocks keep a whole prefill chunk resident: the write
         // gate consumes what its matching read produced, and the block runs
         // in between, so the rows cannot be streamed one at a time.

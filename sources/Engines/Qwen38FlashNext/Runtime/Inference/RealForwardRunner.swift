@@ -83,12 +83,10 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
     /// so a family without hyper-connections allocates nothing.
     /// Set by `TINYTITAN_ACT_DUMP`; nil disables every dump call site.
     let activationDumpDirectory: URL?
-    /// Dumps recorded mid-layer, performed once the layer's work is awaited.
-    /// The runner is single-flight per generation, so this needs no lock; it is
-    /// only ever touched from the encoding task.
+    /// Mid-layer dumps awaited after layer work; touched only by the single-flight encoding task.
     var pendingDumps: [PendingActivationDump] = []
-    /// Exact sorted set selected by the capture environment.
     let activationDumpPositions: ActivationDumpPositionSet
+    let activationCapture: GoldenCaptureStore?
     /// Row 0's position during a wide verify pass, for its per-row stage dumps.
     var wideVerifyDumpStart: Int?
     /// True during a wide verify pass: multi-row stages take decode's kernels.
@@ -335,6 +333,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
             Self.staged(bp.activationDumpDirectory, "activationDumpDirectory")
         self.activationDumpPositions =
             Self.staged(bp.activationDumpPositions, "activationDumpPositions")
+        self.activationCapture = Self.staged(bp.activationCapture, "activationCapture")
         self.hyperConnection = Self.staged(bp.hyperConnection, "hyperConnection")
         self.qsaIndexer = Self.staged(bp.qsaIndexer, "qsaIndexer")
         self.pleHash = Self.staged(bp.pleHash, "pleHash")
