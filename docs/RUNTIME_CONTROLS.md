@@ -37,7 +37,7 @@ model, so an unsupported combination fails immediately with the usage text.
 | Prompt prefill | On, off | `--prefill on\|off` | On | On processes known prompt tokens through the chunked prefill path. Off disables that path. |
 | Prefill chunk size | 128 | `--prefill-chunk-tokens 32\|64\|128\|256\|auto` | 128 | Sets the number of prompt tokens processed by each chunked-prefill step, and has no effect while prefill is off. Chunks loop outside layers, so each one re-reads that layer's routed experts: fewer, larger chunks read less. `auto` picks the smallest size that covers the prompt. On the server `auto` is the cap, 256: a per-request size is the smallest allowed size covering the span, so the cap prefills every prompt in exactly those spans, and the KV ring is sized from the cap either way. Only the prefill scratch is sized from the chunk, at about 125.5 KB per token over a fixed 328 KB, so the cap holds about 32.5 MB of it against 16.4 MB at 128, and a per-request size would reallocate it whenever the chosen size moved. On a 7,019-token prompt, 256 measured 16% faster than 128 with byte-identical output. |
 | RDADVISE | Off, Default, Bounded, Adaptive | `--rdadvise off\|default\|bounded\|adaptive` | Off | Applies experimental read advice. Its effect depends on the workload; it may help a short decode and slow a long one. |
-| Expert prefetch | Off, router, fitted | `--early-expert-read off\|router\|fitted` | Off | Reads one predicted next-layer expert into a separate 3.36 MB buffer. `router` predicts with the next layer's own router; `fitted` with a correction to it fitted offline for the model (11.1 MB, mapped read-only), and falls back to `router` for a model without one. Native routing is unchanged; wrong predictions add unused reads. |
+| Expert prefetch | Off, router, fitted | `--early-expert-read off\|router\|fitted` | Off | Reads two predicted next-layer experts per layer, each into a separate 3.36 MB buffer. `router` predicts with the next layer's own router; `fitted` with a correction to it fitted offline for the model (11.1 MB, mapped read-only), and falls back to `router` for a model without one. Native routing is unchanged; wrong predictions add unused reads. |
 
 In the app, changing context length, expert-cache slots, Expert prefetch, or RDADVISE requires a
 reload. Some sampling changes also require a reload because greedy and sampled
@@ -53,8 +53,12 @@ about 32.5 MB of prefill scratch against about 16.4 MB at the 128 default.
 Prefetch is independent of RDADVISE. Saved choices survive upgrades and model
 changes. **Last run** shows the loaded setting, which
 can differ from a switch awaiting reload. CLI runs print `[early-read ...]`
-when enabled. `TURBO_FIELDFARE_EARLY_EXPERT_READS=2` (maximum 8) adds one
-3.36 MB stage per extra read. See the
+when enabled. In the app, **Prediction** picks Fitted (the default) or Router
+and **Reads per layer** picks 2 (the default) or 1.
+`TURBO_FIELDFARE_EARLY_EXPERT_READS` (1–8) overrides the read count; each read
+has its own 3.36 MB stage. Prefetch is meant for Macs with 8 to 16 GB, where it
+measured faster; on a 24 GB M5 Pro it was slower
+([benchmarks](BENCHMARKS.md#speculative-expert-prefetch)). See the
 [off/router/fitted comparison](COMMUNITY_BENCHMARKS.md#optional-speculative-prefetch-comparison).
 How the fitted guess is built, and how to rebuild it, is in
 [`Scripts/next-layer-guess/`](../Scripts/next-layer-guess/README.md).

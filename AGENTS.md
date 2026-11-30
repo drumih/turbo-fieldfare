@@ -72,7 +72,8 @@ Report the commit, hardware and RAM, macOS, Swift version, exact command, exit c
 
 The Mac app sends prompts through the pinned Gemma 4 IT chat format. It
 exposes context length, temperature, Top-K, Top-P, expert-cache slots, prefill,
-Expert prefetch with its Router or Fitted prediction, and RDADVISE. Prefetch
+Expert prefetch with its Fitted or Router prediction and 1 or 2 reads per
+layer, and RDADVISE. Prefetch
 defaults off; CLI/server support `--early-expert-read off|router|fitted`. The
 Mac selection is saved and requires reload.
 The defaults are temperature `0.2`, Top-K `64`, and Top-P `0.95`.

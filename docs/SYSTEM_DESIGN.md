@@ -164,7 +164,7 @@ Streamed expert resources:
 | Resource | Current size or capacity | Ownership and behavior |
 | --- | ---: | --- |
 | Routed-expert slots | 16 per opened layer; one page-rounded 3,358,720-byte blob per slot | App-owned buffers allocated with 2 MiB alignment and wrapped by Metal without another copy. Opening all 30 layer streamers reserves about 1.50 GiB of slot capacity; pages become resident as reads fill them. |
-| Next-layer expert stage | One page-rounded 3,358,720-byte buffer (about 3.20 MiB) by default with prefetch on | Runner-owned and reused across layers; separate from all 16 cache slots. The off mode allocates no early-read stage. Pages become resident when the speculative read fills them. |
+| Next-layer expert stages | Two page-rounded 3,358,720-byte buffers (about 3.20 MiB each) by default with prefetch on, one per early read | Runner-owned and reused across layers; separate from all 16 cache slots. The off mode allocates no early-read stage. Pages become resident when the speculative read fills them. |
 | Routed-expert files | 12,897,484,800 bytes (12.01 GiB) on disk | Thirty per-layer files. Only selected blobs enter explicit slots; the files are not mapped as one resident pool. |
 | macOS unified file cache | Dynamic | OS-owned second-chance cache. It may make a `pread` cheap, but it is not a guaranteed part of the app budget. |
 

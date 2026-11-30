@@ -194,9 +194,11 @@ right pane to configure sampling, context length, expert-cache slots, and
 runtime options. See [Runtime controls](docs/RUNTIME_CONTROLS.md) for details
 and defaults.
 
-**Expert prefetch** is off by default. Enable it in Runtime, then reload the model.
-Its **Prediction** picks Router, the next layer's own router, or Fitted, a
-correction to it fitted for this model.
+**Expert prefetch** is off by default and meant for Macs with 8 to 16 GB of
+memory. Enable it in Runtime, then reload the model. Its **Prediction** picks
+Fitted, a correction to the next layer's router fitted for this model (the
+default), or Router, the next layer's own router. **Reads per layer** picks 2
+(the default) or 1.
 
 Use **Settings → Text Size** to enlarge conversation and message-editor text
 from 100% to 200%. Changes apply immediately and are remembered across launches.

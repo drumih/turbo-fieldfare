@@ -86,7 +86,9 @@ present. Missing historical settings remain `unknown`.
 ## Optional speculative prefetch comparison
 
 Use the same release binary, model, host, settings and per-case seeds; change
-only `--early-expert-read off` to `router` or `fitted`. Save each run
+only `--early-expert-read off` to `router` or `fitted`. Enabled modes read two
+experts per layer, the default; rows before that default used one
+(`TURBO_FIELDFARE_EARLY_EXPERT_READS=1`). Save each run
 separately. Do not purge caches, rebuild, change settings or enable diagnostics
 between modes.
 

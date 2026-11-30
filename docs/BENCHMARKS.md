@@ -62,17 +62,22 @@ Same-binary off/router comparisons used two measured pairs per workload:
 | M5 Pro, 24 GB (2026-11-13) | −4.1% to −3.4% | −5.1% to −4.4% | −12.5% to −9.9% |
 | M1 MacBook Air, 8 GB (2026-11-29) | +19.0–21.7% | +14.6–16.3% | +14.4–20.8% |
 
-The M1 comparison also ran the `fitted` prediction, against `router` in the
-same pairs:
+These comparisons used one read per layer. The M1 comparison also ran the
+`fitted` prediction, against `router` in the same pairs, and then two reads
+against one with `fitted`, the defaults when prefetch is on:
 
-| Host | Short explanation | Medium review | Long synthesis |
+| Host and comparison | Short explanation | Medium review | Long synthesis |
 | --- | ---: | ---: | ---: |
-| M1 MacBook Air, 8 GB (2026-11-29) | +5.0–7.7% | +4.0–6.8% | +5.8–6.0% |
+| M1 MacBook Air, 8 GB (2026-11-29), fitted vs router | +5.0–7.7% | +4.0–6.8% | +5.8–6.0% |
+| M1 MacBook Air, 8 GB (2026-11-30), two reads vs one | +2.9–11.2% | +11.2–12.5% | +16.8–21.6% |
 
-Its precision, the share of prefetches the next layer used, was 0.83–0.87
-against the router's 0.69–0.72.
+The fitted guess's precision, the share of prefetches the next layer used, was
+0.83–0.87 against the router's 0.69–0.72. On the earlier fork code, the same three steps
+on five 8 and 16 GB Macs (M1, M3, M4) gave fitted with two reads +21 to +67%
+over off, with two reads faster than one in all 60 pairs
+([pull request #188](https://github.com/drumih/turbo-fieldfare/pull/188)).
 
-Positive means faster decode with prefetch, or with `fitted` over `router`.
+Positive means faster decode with prefetch, or with the second setting named.
 Output bytes, counts and stop reasons matched within each case. The M2 pairs
 predate its enabled-only rows above. The M1 ran at `c630106` (macOS 26.6.1,
 Swift 6.3.3); a lid close interrupted its first medium pair, which was rerun
