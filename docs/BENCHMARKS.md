@@ -60,10 +60,23 @@ Same-binary off/router comparisons used two measured pairs per workload:
 | --- | ---: | ---: | ---: |
 | M2 MacBook Air, 8 GB (2026-11-12) | +12.6–14.3% | +11.2–12.7% | +12.3–13.1% |
 | M5 Pro, 24 GB (2026-11-13) | −4.1% to −3.4% | −5.1% to −4.4% | −12.5% to −9.9% |
+| M1 MacBook Air, 8 GB (2026-11-29) | +19.0–21.7% | +14.6–16.3% | +14.4–20.8% |
 
-Positive means faster decode with prefetch. Output bytes, counts and stop
-reasons matched within each case. The M2 pairs predate its enabled-only rows
-above. Results apply to these hosts and workloads; use the
+The M1 comparison also ran the `fitted` prediction, against `router` in the
+same pairs:
+
+| Host | Short explanation | Medium review | Long synthesis |
+| --- | ---: | ---: | ---: |
+| M1 MacBook Air, 8 GB (2026-11-29) | +5.0–7.7% | +4.0–6.8% | +5.8–6.0% |
+
+Its precision, the share of prefetches the next layer used, was 0.83–0.87
+against the router's 0.69–0.72.
+
+Positive means faster decode with prefetch, or with `fitted` over `router`.
+Output bytes, counts and stop reasons matched within each case. The M2 pairs
+predate its enabled-only rows above. The M1 ran at `c630106` (macOS 26.6.1,
+Swift 6.3.3); a lid close interrupted its first medium pair, which was rerun
+the next day. Results apply to these hosts and workloads; use the
 [comparison protocol](COMMUNITY_BENCHMARKS.md#optional-speculative-prefetch-comparison)
 to test another system.
 

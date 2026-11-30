@@ -163,11 +163,16 @@ capacity and memory cost.
 
 - **Hypothesis:** L+1's router, evaluated on L's router input, can predict
   a useful expert read before L+1's native route is ready.
-- **Variants:** Same-build off/router; 16 cache slots and one separate stage.
+- **Variants:** Same-build off/router/fitted; 16 cache slots and one separate
+  stage. `fitted` adds a ridge correction to L+1's router, fitted offline on
+  routing traces ([`Scripts/next-layer-guess/`](../../../Scripts/next-layer-guess/README.md)).
 - **Evidence:** Two full-answer pairs per case favored router on the tested
-  8 GB M2 and off on the 24 GB M5 Pro. See the
+  8 GB M2 and off on the 24 GB M5 Pro. On an 8 GB M1, router beat off by
+  +14.4 to +21.7% and fitted beat router by +4.0 to +7.7%, with precision
+  0.83–0.87 against 0.69–0.72. See the
   [results and limitations](../../BENCHMARKS.md#speculative-expert-prefetch).
-- **Disposition:** Retained opt-in, off by default in 0.10.0.
+- **Disposition:** Retained opt-in, off by default in 0.10.0; `router` is the
+  default prediction when it is on, `fitted` opt-in.
 - **Lesson:** Prediction gains depend on workload and host.
 
 [Previous: Decode, MoE, INT4, and router](02-decode-moe-int4-and-router.md) |
