@@ -1,6 +1,22 @@
 import Metal
 import TinyTitanCore
 
+enum QSADenseCaptureScores {
+    static func row(
+        _ scores: [Float], row: Int, rowCount: Int,
+        blocksPerRow: Int, blockCount: Int
+    ) throws -> [Float] {
+        guard row >= 0, row < rowCount, blocksPerRow > 0,
+            blockCount > 0, blockCount <= blocksPerRow,
+            scores.count == rowCount * blocksPerRow
+        else {
+            throw GoldenCaptureError.missingCaptureData("dense QSA row score range")
+        }
+        let start = row * blocksPerRow
+        return Array(scores[start..<(start + blockCount)])
+    }
+}
+
 extension RealForwardRunner {
     func encodeQSAPrefillScores(
         indexer: QSAIndexer,

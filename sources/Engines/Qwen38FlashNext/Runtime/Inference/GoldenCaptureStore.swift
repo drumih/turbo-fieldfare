@@ -30,6 +30,7 @@ final class GoldenCaptureStore {
     }
 
     struct PositionDecision: Codable, Equatable, Sendable {
+        let runID: String
         let position: Int
         var inputTokenID: Int32?
         var routes: [RouteDecision] = []
@@ -37,13 +38,14 @@ final class GoldenCaptureStore {
         var ple: PLEDecision?
 
         enum CodingKeys: String, CodingKey {
-            case position, inputTokenID = "input_token_id", routes, qsa, ple
+            case runID = "run_id", position, inputTokenID = "input_token_id", routes, qsa, ple
         }
     }
 
     let root: URL
     let positions: ActivationDumpPositionSet
     let maxBytes: Int
+    let runID = UUID().uuidString
     private var usedBytes = 0
     private var fileSizes: [String: Int] = [:]
     private var decisions: [Int: PositionDecision] = [:]
@@ -55,6 +57,20 @@ final class GoldenCaptureStore {
         self.root = root
         self.positions = positions
         self.maxBytes = maxBytes
+        let manager = FileManager.default
+        var isDirectory: ObjCBool = false
+        if manager.fileExists(atPath: root.path, isDirectory: &isDirectory) {
+            guard isDirectory.boolValue,
+                try manager.contentsOfDirectory(atPath: root.path).isEmpty
+            else {
+                throw GoldenCaptureError.invalidManifest("capture root must be new or empty")
+            }
+        } else {
+            try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+        let identity = try JSONEncoder().encode(["run_id": runID])
+        try identity.write(
+            to: root.appendingPathComponent("capture-run.json"), options: .atomic)
     }
 
     static func fromEnvironment(
@@ -201,7 +217,7 @@ final class GoldenCaptureStore {
         guard position >= 0 else {
             throw GoldenCaptureError.missingCaptureData("negative decision position")
         }
-        return decisions[position] ?? PositionDecision(position: position)
+        return decisions[position] ?? PositionDecision(runID: runID, position: position)
     }
 
     private func save(_ record: PositionDecision) throws {

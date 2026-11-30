@@ -64,7 +64,9 @@ JSON uses snake_case and sorted keys. Required top-level fields:
   installed `manifest.json` SHA-256 in `install_manifest_sha256`.
 - `artifacts`: path-sorted `relative_path`, `byte_count`, and streaming SHA-256
   records for every capture file. Freezing refuses missing selected-position
-  token, decision, QSA, or router records. The manifest itself is excluded.
+  token, QSA, router, or PLE records and requires a run-matched `decisions.json`
+  with exact architecture layer coverage at every executed position, including
+  nonprobes. The manifest itself is excluded.
 
 Writing validates these invariants and propagates directory, encoding, and write
 errors. An interrupted or failed generation has no completion manifest.
@@ -81,8 +83,9 @@ chunk boundaries; scalar decode keeps the same layout.
 Every selected QSA layer and row writes `pos<N>/qsa_layer<L>.json`, not a shared
 root file. Fields are `layer`, `position`, `mask`, `compact_indices`,
 `compact_count`, `scores`, `cut_margin`, and `tied_blocks`. Dense-window rows
-serialize an all-ones mask and complete compact indices, with empty scores and
-null margin. Sparse margins are the lowest selected block score minus the
+serialize an all-ones mask, complete compact indices, and that query row's
+captured FP32 block scores, with null margin. Sparse margins are the lowest
+selected block score minus the
 highest rejected block score; tied blocks contain ascending zero-based block
 IDs with exactly equal scores. Capture-mode allocation and write failures are
 thrown instead of producing a partial capture silently. Probe scores include the
@@ -97,6 +100,9 @@ token, per-layer router IDs, QSA selected cell IDs, and PLE row/token IDs;
 nonprobes write no router payloads, QSA score files, or activation tensors.
 All writes share the positive `TINYTITAN_ACT_DUMP_MAX_BYTES` budget. Missing
 buffers, inconsistent counts/IDs, and budget exhaustion fail the generation.
+The capture root must be new or empty. Each run creates `capture-run.json` with
+a fresh `run_id`, repeated by every decision record; stale or mixed-run roots
+cannot satisfy freezing.
 For the FP16 parity route, use `--kv-bits 16` and
 `TINYTITAN_SEQUENTIAL_HC_PREFILL=1`; trace-only next-layer router probes are
 suppressed during capture so they cannot overwrite authoritative logits.

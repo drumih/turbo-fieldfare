@@ -180,9 +180,13 @@ public func run(
                     }
                 let routerLayers =
                     install.arch.numExperts > 0 ? Array(0..<install.arch.numLayers) : []
+                let promptCount = args.promptIDs?.count ?? 0
+                let executedCount = promptCount + max(0, summary.generatedTokenIDs.count - 1)
                 artifacts = try GoldenCaptureArtifact.freeze(
                     root: URL(fileURLWithPath: captureRoot), requiredPositions: positions,
-                    qsaLayers: qsaLayers, routerLayers: routerLayers)
+                    requiredDecisionPositions: Array(0..<executedCount),
+                    qsaLayers: qsaLayers, routerLayers: routerLayers,
+                    pleLayers: install.arch.pleLayerIndices ?? [])
             } else {
                 artifacts = []
             }

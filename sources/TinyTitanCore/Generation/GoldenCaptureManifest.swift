@@ -129,6 +129,36 @@ public struct GoldenCaptureProvenance: Codable, Equatable, Sendable {
     }
 }
 
+private struct GoldenCaptureRunIdentity: Decodable {
+    let runID: String
+
+    enum CodingKeys: String, CodingKey { case runID = "run_id" }
+}
+
+private struct GoldenCaptureDecisionRecord: Decodable {
+    struct Layer: Decodable { let layer: Int }
+    struct PLE: Decodable {
+        let inputTokenID: Int32
+        let rowIDs: [UInt32]
+
+        enum CodingKeys: String, CodingKey {
+            case inputTokenID = "input_token_id", rowIDs = "row_ids"
+        }
+    }
+
+    let runID: String
+    let position: Int
+    let inputTokenID: Int32
+    let routes: [Layer]
+    let qsa: [Layer]
+    let ple: PLE?
+
+    enum CodingKeys: String, CodingKey {
+        case runID = "run_id", position, inputTokenID = "input_token_id"
+        case routes, qsa, ple
+    }
+}
+
 public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
     public var relativePath: String
     public var byteCount: UInt64
@@ -145,13 +175,43 @@ public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
     }
 
     public static func freeze(
-        root: URL, requiredPositions: [Int], qsaLayers: [Int] = [], routerLayers: [Int] = []
+        root: URL, requiredPositions: [Int], requiredDecisionPositions: [Int] = [],
+        qsaLayers: [Int] = [], routerLayers: [Int] = [], pleLayers: [Int] = []
     ) throws -> [GoldenCaptureArtifact] {
+        let identityData = try BoundedMetadataRead.read(
+            fileAt: root.appendingPathComponent("capture-run.json"), maxBytes: 4_096)
+        let identity = try JSONDecoder().decode(
+            GoldenCaptureRunIdentity.self, from: identityData)
+        guard !identity.runID.isEmpty else {
+            throw GoldenCaptureError.missingCaptureData("empty capture run identity")
+        }
+        for position in Set(requiredDecisionPositions).union(requiredPositions).sorted() {
+            let decisionURL = root.appendingPathComponent("pos\(position)/decisions.json")
+            try requireFile(decisionURL)
+            let decisionData = try BoundedMetadataRead.read(
+                fileAt: decisionURL, maxBytes: 16 * 1_024 * 1_024)
+            let decision = try JSONDecoder().decode(
+                GoldenCaptureDecisionRecord.self, from: decisionData)
+            guard decision.runID == identity.runID, decision.position == position,
+                decision.inputTokenID >= 0,
+                decision.routes.map(\.layer) == routerLayers,
+                decision.qsa.map(\.layer) == qsaLayers
+            else {
+                throw GoldenCaptureError.missingCaptureData(
+                    "decision identity or layer coverage at position \(position)")
+            }
+            if !pleLayers.isEmpty {
+                guard let ple = decision.ple, ple.inputTokenID == decision.inputTokenID,
+                    !ple.rowIDs.isEmpty
+                else {
+                    throw GoldenCaptureError.missingCaptureData(
+                        "PLE decision at position \(position)")
+                }
+            }
+        }
         for position in requiredPositions {
             let directory = root.appendingPathComponent("pos\(position)")
-            for name in ["token.txt", "decisions.json"] {
-                try requireFile(directory.appendingPathComponent(name))
-            }
+            try requireFile(directory.appendingPathComponent("token.txt"))
             for layer in qsaLayers {
                 try requireFile(directory.appendingPathComponent("qsa_layer\(layer).json"))
             }
@@ -160,6 +220,9 @@ public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
                     try requireFile(
                         directory.appendingPathComponent("router_layer\(layer).\(ext)"))
                 }
+            }
+            if !pleLayers.isEmpty {
+                try requireFile(directory.appendingPathComponent("ple.json"))
             }
         }
         guard

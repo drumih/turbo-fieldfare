@@ -189,14 +189,16 @@ extension RealForwardRunner {
     }
 
     func captureQSADenseWindow(
-        layer: Int, position: Int, indexer: QSAIndexer
+        layer: Int, position: Int, indexer: QSAIndexer,
+        scores explicitScores: [Float]? = nil
     ) throws {
         guard let capture = activationCapture else { return }
         let visible = position + 1
         let blocks = (visible - 1) / indexer.compressRatio + 1
         let scores =
-            activationDumpActive(position: position)
-            ? indexer.debugSnapshot(cells: 0, blocks: blocks).scores : []
+            explicitScores
+            ?? (activationDumpActive(position: position)
+                ? indexer.debugSnapshot(cells: 0, blocks: blocks).scores : [])
         let record = QSASelectionCapture(
             layer: layer, position: position,
             mask: Array(repeating: 1, count: visible),
@@ -385,9 +387,21 @@ extension RealForwardRunner {
         }
         cb = next
         if denseExact {
+            let allScores = indexer.debugSnapshot(
+                cells: 0, blocks: indexer.scoredBlocksPerRow * tokens
+            ).scores
             for row in 0..<tokens {
+                let position = startPosition + row
+                let blockCount = position / indexer.compressRatio + 1
+                let scores =
+                    activationDumpActive(position: position)
+                    ? try QSADenseCaptureScores.row(
+                        allScores, row: row, rowCount: tokens,
+                        blocksPerRow: indexer.scoredBlocksPerRow,
+                        blockCount: blockCount) : []
                 try captureQSADenseWindow(
-                    layer: layer, position: startPosition + row, indexer: indexer)
+                    layer: layer, position: position, indexer: indexer,
+                    scores: scores)
             }
             return nil
         }

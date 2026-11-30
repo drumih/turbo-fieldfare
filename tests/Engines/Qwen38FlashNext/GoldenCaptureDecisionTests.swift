@@ -114,6 +114,30 @@ import TinyTitanCore
         }
     }
 
+    @Test func denseChunkCaptureUsesEachRowsOwnScoreBlock() throws {
+        let scores: [Float] = [10, 11, 20, 21, 30, 31]
+        #expect(
+            try QSADenseCaptureScores.row(
+                scores, row: 0, rowCount: 3, blocksPerRow: 2, blockCount: 2) == [10, 11])
+        #expect(
+            try QSADenseCaptureScores.row(
+                scores, row: 1, rowCount: 3, blocksPerRow: 2, blockCount: 2) == [20, 21])
+        #expect(
+            try QSADenseCaptureScores.row(
+                scores, row: 2, rowCount: 3, blocksPerRow: 2, blockCount: 1) == [30])
+    }
+
+    @Test func captureRootCannotBeReused() throws {
+        let directory = root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try GoldenCaptureStore(
+            root: directory, positions: ActivationDumpPositionSet([0]), maxBytes: 1_024)
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureStore(
+                root: directory, positions: ActivationDumpPositionSet([0]), maxBytes: 1_024)
+        }
+    }
+
     @Test func prefillScratchReservesOneFP32LogitRowPerToken() {
         let layout = PrefillChunkScratchLayout(config: .qwen38FlashNext, chunkTokens: 3)
         #expect(layout.routeLogitElements == 3 * 512)

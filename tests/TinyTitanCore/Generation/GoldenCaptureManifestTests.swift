@@ -89,15 +89,10 @@ import Testing
     }
 
     @Test func frozenCaptureHashesFilesAndRequiresEveryProbeRecord() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent(".build/golden-capture-tests/\(UUID().uuidString)")
+        let root = try captureRootWithDecision(ple: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let probe = root.appendingPathComponent("pos0")
-        try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: true)
         try Data("abc".utf8).write(to: probe.appendingPathComponent("token.txt"))
-        try Data("decision".utf8).write(to: probe.appendingPathComponent("decisions.json"))
         let artifacts = try GoldenCaptureArtifact.freeze(root: root, requiredPositions: [0])
         let token = try #require(artifacts.first(where: { $0.relativePath == "pos0/token.txt" }))
         #expect(token.byteCount == 3)
@@ -107,12 +102,63 @@ import Testing
         }
     }
 
+    @Test func frozenCaptureRequiresPLEForEveryExecutedPosition() throws {
+        let root = try captureRootWithDecision(ple: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureArtifact.freeze(
+                root: root, requiredPositions: [], requiredDecisionPositions: [0],
+                pleLayers: [2])
+        }
+    }
+
+    @Test func frozenCaptureRequiresDecisionsBeyondProbePositions() throws {
+        let root = try captureRootWithDecision(ple: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.removeItem(
+            at: root.appendingPathComponent("pos0/decisions.json"))
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureArtifact.freeze(
+                root: root, requiredPositions: [], requiredDecisionPositions: [0])
+        }
+    }
+
+    @Test func frozenCaptureRejectsDecisionFromAnotherRun() throws {
+        let root = try captureRootWithDecision(runID: "stale-run", ple: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureArtifact.freeze(
+                root: root, requiredPositions: [], requiredDecisionPositions: [0])
+        }
+    }
+
     @Test func frozenManifestRejectsMissingHashes() throws {
         var missing = manifest()
         missing.provenance.installManifestSHA256 = nil
         #expect(throws: GoldenCaptureError.self) {
             try missing.writeFrozen(to: URL(fileURLWithPath: "/unused"))
         }
+    }
+
+    private func captureRootWithDecision(
+        runID: String = "current-run", ple: Bool
+    ) throws -> URL {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent(".build/golden-capture-tests/\(UUID().uuidString)")
+        let probe = root.appendingPathComponent("pos0")
+        try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["run_id": "current-run"]).write(
+            to: root.appendingPathComponent("capture-run.json"))
+        var decision: [String: Any] = [
+            "run_id": runID, "position": 0, "input_token_id": 91,
+            "routes": [], "qsa": [],
+        ]
+        if ple { decision["ple"] = ["input_token_id": 91, "row_ids": [4, 17]] }
+        try JSONSerialization.data(withJSONObject: decision).write(
+            to: probe.appendingPathComponent("decisions.json"))
+        return root
     }
 
     @Test func completionManifestWriteFailurePropagates() throws {
