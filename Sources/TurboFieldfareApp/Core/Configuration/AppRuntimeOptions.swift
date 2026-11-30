@@ -70,12 +70,15 @@ public enum AppExpertPrefetchGuess: String, Codable, CaseIterable, Sendable, Ide
 public struct AppRuntimeOptions: Equatable, Sendable {
     public static let allowedSlotCounts = RuntimeConfiguration.allowedExpertCacheSlots
     public static let allowedPrefillChunkTokens = RuntimeConfiguration.allowedPrefillChunkTokens
+    /// The app offers one or two early reads per layer; the runtime accepts more.
+    public static let allowedExpertPrefetchReads = [1, 2]
 
     public var expertCacheSlots: Int
     public var expertCachePolicy: AppExpertCachePolicy
     public var prefillEnabled: Bool
     public var expertPrefetchEnabled: Bool
     public var expertPrefetchGuess: AppExpertPrefetchGuess
+    public var expertPrefetchReadsPerLayer: Int
     public var prefillChunkTokens: Int
     public var rdadvisePolicy: AppRDAdvicePolicy
     public var modelVerification: AppModelVerification
@@ -85,7 +88,8 @@ public struct AppRuntimeOptions: Equatable, Sendable {
                 expertCachePolicy: AppExpertCachePolicy = .lfu,
                 prefillEnabled: Bool = true,
                 expertPrefetchEnabled: Bool = false,
-                expertPrefetchGuess: AppExpertPrefetchGuess = .router,
+                expertPrefetchGuess: AppExpertPrefetchGuess = .fitted,
+                expertPrefetchReadsPerLayer: Int = RuntimeConfiguration.defaultEarlyExpertReadsPerLayer,
                 prefillChunkTokens: Int = 128,
                 rdadvisePolicy: AppRDAdvicePolicy = .off,
                 modelVerification: AppModelVerification = .fullSha256,
@@ -95,6 +99,7 @@ public struct AppRuntimeOptions: Equatable, Sendable {
         self.prefillEnabled = prefillEnabled
         self.expertPrefetchEnabled = expertPrefetchEnabled
         self.expertPrefetchGuess = expertPrefetchGuess
+        self.expertPrefetchReadsPerLayer = expertPrefetchReadsPerLayer
         self.prefillChunkTokens = prefillChunkTokens
         self.rdadvisePolicy = rdadvisePolicy
         self.modelVerification = modelVerification
@@ -105,6 +110,10 @@ public struct AppRuntimeOptions: Equatable, Sendable {
         guard Self.allowedSlotCounts.contains(expertCacheSlots) else {
             throw AppInferenceError.invalidRequest(
                 "expert cache slots must be one of \(Self.allowedSlotCounts)")
+        }
+        guard Self.allowedExpertPrefetchReads.contains(expertPrefetchReadsPerLayer) else {
+            throw AppInferenceError.invalidRequest(
+                "expert prefetch reads per layer must be one of \(Self.allowedExpertPrefetchReads)")
         }
         guard Self.allowedPrefillChunkTokens.contains(prefillChunkTokens) else {
             throw AppInferenceError.invalidRequest(
@@ -129,7 +138,8 @@ public struct AppRuntimeOptions: Equatable, Sendable {
         let prefill = prefillEnabled ? "prefill \(prefillChunkTokens)" : "prefill off"
         let verification = modelVerification == .fullSha256 ? "full SHA-256" : "trusted receipt"
         let prefetch = expertPrefetchEnabled
-            ? "expert prefetch \(expertPrefetchGuess.rawValue)" : "expert prefetch off"
+            ? "expert prefetch \(expertPrefetchGuess.rawValue) ×\(expertPrefetchReadsPerLayer)"
+            : "expert prefetch off"
         return "Cache \(expertCacheSlots) \(expertCachePolicy.label), \(prefill), \(prefetch), FP16 KV, RDADVISE \(rdadvisePolicy.label.lowercased()), \(verification)"
     }
 
@@ -152,7 +162,8 @@ public struct AppRuntimeOptions: Equatable, Sendable {
             prefillEnabled: prefillEnabled,
             prefillChunkTokens: prefillChunkTokens,
             forceLogitsHead: forceLogitsHead,
-            earlyExpertRead: expertPrefetchEnabled ? expertPrefetchGuess.runtimeValue : .off)
+            earlyExpertRead: expertPrefetchEnabled ? expertPrefetchGuess.runtimeValue : .off,
+            earlyExpertReadsPerLayer: expertPrefetchReadsPerLayer)
     }
 }
 
@@ -163,6 +174,7 @@ public struct AppLoadedRuntimeKey: Equatable, Sendable {
     public var expertCachePolicy: AppExpertCachePolicy
     public var expertPrefetchEnabled: Bool
     public var expertPrefetchGuess: AppExpertPrefetchGuess
+    public var expertPrefetchReadsPerLayer: Int
     public var rdadvisePolicy: AppRDAdvicePolicy
     public var modelVerification: AppModelVerification
     public var visionResidencyPolicy: VisionResidencyPolicy
@@ -178,6 +190,7 @@ public struct AppLoadedRuntimeKey: Equatable, Sendable {
         self.expertCachePolicy = options.expertCachePolicy
         self.expertPrefetchEnabled = options.expertPrefetchEnabled
         self.expertPrefetchGuess = options.expertPrefetchGuess
+        self.expertPrefetchReadsPerLayer = options.expertPrefetchReadsPerLayer
         self.rdadvisePolicy = options.rdadvisePolicy
         self.modelVerification = options.modelVerification
         self.visionResidencyPolicy = options.visionResidencyPolicy
@@ -199,6 +212,7 @@ public struct AppLoadedRuntimeKey: Equatable, Sendable {
             prefillEnabled: prefillEnabled,
             expertPrefetchEnabled: expertPrefetchEnabled,
             expertPrefetchGuess: expertPrefetchGuess,
+            expertPrefetchReadsPerLayer: expertPrefetchReadsPerLayer,
             prefillChunkTokens: prefillChunkTokens,
             rdadvisePolicy: rdadvisePolicy,
             modelVerification: modelVerification,

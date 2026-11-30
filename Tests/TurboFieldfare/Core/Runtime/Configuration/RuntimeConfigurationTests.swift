@@ -17,6 +17,9 @@ import Testing
         #expect(RuntimeConfiguration().earlyExpertRead == .off)
         #expect(RuntimeConfiguration(earlyExpertRead: .router).earlyExpertRead == .router)
         #expect(RuntimeConfiguration(earlyExpertRead: .fitted).earlyExpertRead == .fitted)
+        #expect(RuntimeConfiguration().earlyExpertReadsPerLayer == 2)
+        #expect(RuntimeConfiguration(earlyExpertReadsPerLayer: 1).earlyExpertReadsPerLayer == 1)
+        #expect(RuntimeConfiguration.allowedEarlyExpertReadsPerLayer == Array(1...8))
     }
 
     @Test func retainedControlsReachTypedRuntime() {

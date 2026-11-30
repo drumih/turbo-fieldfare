@@ -41,7 +41,7 @@ import Testing
         let model = AppModel(appDataDirectory: root,
                              environment: ["TURBO_FIELDFARE_APP_DATA_PATH": root.path],
                              client: MockLifecycleInferenceClient(), settingsPersistenceEnabled: true)
-        #expect(model.runtimeOptions.expertPrefetchGuess == .router)
+        #expect(model.runtimeOptions.expertPrefetchGuess == .fitted)
         model.setExpertPrefetchGuess(guess)
         #expect(try MacAppSettingsFileStore.load(at: file)?.expertPrefetchGuess == guess)
         let relaunched = AppModel(appDataDirectory: root,
@@ -51,7 +51,7 @@ import Testing
         #expect(relaunched.runtimeOptions.expertPrefetchEnabled)
     }
 
-    @Test func settingsWithoutExpertPrefetchGuessKeepTheRouter() throws {
+    @Test func settingsWithoutExpertPrefetchGuessUseFitted() throws {
         let encoded = try JSONEncoder().encode(MacAppSettings(expertPrefetchEnabled: true))
         var object = try #require(
             JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -59,7 +59,39 @@ import Testing
         let data = try JSONSerialization.data(withJSONObject: object)
         let settings = try JSONDecoder().decode(MacAppSettings.self, from: data)
         #expect(settings.expertPrefetchEnabled)
-        #expect(settings.expertPrefetchGuess == .router)
+        #expect(settings.expertPrefetchGuess == .fitted)
+    }
+
+    @MainActor
+    @Test(arguments: AppRuntimeOptions.allowedExpertPrefetchReads)
+    func expertPrefetchReadsSurviveRelaunch(_ reads: Int) throws {
+        let root = try makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = AppDataLocation.settingsURL(in: root)
+        try MacAppSettingsFileStore.save(.init(expertPrefetchEnabled: true), at: file)
+        let model = AppModel(appDataDirectory: root,
+                             environment: ["TURBO_FIELDFARE_APP_DATA_PATH": root.path],
+                             client: MockLifecycleInferenceClient(), settingsPersistenceEnabled: true)
+        #expect(model.runtimeOptions.expertPrefetchReadsPerLayer == 2)
+        model.setExpertPrefetchReadsPerLayer(reads)
+        model.setExpertPrefetchReadsPerLayer(5)
+        #expect(try MacAppSettingsFileStore.load(at: file)?.expertPrefetchReadsPerLayer == reads)
+        let relaunched = AppModel(appDataDirectory: root,
+                                  environment: ["TURBO_FIELDFARE_APP_DATA_PATH": root.path],
+                                  client: MockLifecycleInferenceClient(), settingsPersistenceEnabled: true)
+        #expect(relaunched.runtimeOptions.expertPrefetchReadsPerLayer == reads)
+    }
+
+    @Test func settingsWithoutExpertPrefetchReadsUseTwo() throws {
+        let encoded = try JSONEncoder().encode(MacAppSettings(expertPrefetchEnabled: true))
+        var object = try #require(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object.removeValue(forKey: "expertPrefetchReadsPerLayer")
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let settings = try JSONDecoder().decode(MacAppSettings.self, from: data)
+        #expect(settings.expertPrefetchReadsPerLayer == 2)
+        #expect(settings.isValid())
+        #expect(!MacAppSettings(expertPrefetchReadsPerLayer: 3).isValid())
     }
 
     @Test(arguments: ["null", "1", "\"off\"", "\"Fitted\"", "{}"])

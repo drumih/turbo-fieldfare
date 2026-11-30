@@ -407,10 +407,25 @@ struct InspectorView: View {
                 .labelsHidden()
                 .fixedSize()
                 .accessibilityIdentifier(.inspectorExpertPrefetchGuess)
-                .help("Router uses the next layer's own router. Fitted adds a correction fitted for this model, which predicts more experts correctly. Reload the model to apply changes.")
+                .help("Fitted adds a correction fitted for this model to the next layer's router, which predicts more experts correctly. Router uses the next layer's own router. Reload the model to apply changes.")
             }
             .disabled(!model.runtimeOptions.expertPrefetchEnabled)
-            Text("Expert prefetch can speed up generation on devices with less RAM, but may slow it down on devices with more RAM.")
+            LabeledContent("Reads per layer") {
+                Picker("Reads per layer", selection: Binding(
+                    get: { model.runtimeOptions.expertPrefetchReadsPerLayer },
+                    set: { model.setExpertPrefetchReadsPerLayer($0) })) {
+                    ForEach(AppRuntimeOptions.allowedExpertPrefetchReads, id: \.self) { reads in
+                        Text("\(reads)").tag(reads)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(.inspectorExpertPrefetchReads)
+                .help("How many predicted experts to read ahead per layer. Each read uses a 3.4 MB buffer. Reload the model to apply changes.")
+            }
+            .disabled(!model.runtimeOptions.expertPrefetchEnabled)
+            Text("For Macs with 8 to 16 GB of memory, where it measured faster. On a 24 GB M5 Pro it was slower.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LabeledContent("RDADVISE") {

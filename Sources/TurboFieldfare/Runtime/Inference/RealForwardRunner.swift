@@ -406,6 +406,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             ? nil
             : try NextLayerExpertPrefetcher(model: model,
                                             guess: runtimeConfiguration.earlyExpertRead,
+                                            readsPerLayer: runtimeConfiguration.earlyExpertReadsPerLayer,
                                             device: context.device)
     }
 

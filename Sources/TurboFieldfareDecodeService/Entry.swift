@@ -452,6 +452,7 @@ enum DecodeServiceError: Error, CustomStringConvertible {
             prefillEnabled: options.prefillEnabled,
             expertPrefetchEnabled: options.expertPrefetchEnabled,
             expertPrefetchGuess: expertPrefetchGuess,
+            expertPrefetchReadsPerLayer: options.expertPrefetchReadsPerLayer,
             prefillChunkTokens: options.prefillChunkTokens,
             rdadvisePolicy: rdadvisePolicy,
             modelVerification: modelVerification,

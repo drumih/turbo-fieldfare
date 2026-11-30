@@ -77,7 +77,8 @@ import TurboFieldfare
         value = base; value.expertCachePolicy = .lru; variants.append(value)
         value = base; value.rdadvisePolicy = .bounded; variants.append(value)
         value = base; value.expertPrefetchEnabled.toggle(); variants.append(value)
-        value = base; value.expertPrefetchGuess = .fitted; variants.append(value)
+        value = base; value.expertPrefetchGuess = .router; variants.append(value)
+        value = base; value.expertPrefetchReadsPerLayer = 1; variants.append(value)
         value = base; value.modelVerification = .trustedInstall; variants.append(value)
 
         for variant in variants {
@@ -104,10 +105,12 @@ import TurboFieldfare
             options: value) == baseline)
     }
     @Test func expertPrefetchGuessResolvesOnlyWhenPrefetchIsOn() throws {
-        #expect(AppRuntimeOptions().expertPrefetchGuess == .router)
+        #expect(AppRuntimeOptions().expertPrefetchGuess == .fitted)
         let fitted = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: .fitted)
         #expect(try fitted.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .fitted)
-        #expect(fitted.resultSummary.contains("expert prefetch fitted"))
+        #expect(fitted.resultSummary.contains("expert prefetch fitted ×2"))
+        let router = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: .router)
+        #expect(try router.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .router)
         let fittedOff = AppRuntimeOptions(expertPrefetchEnabled: false, expertPrefetchGuess: .fitted)
         #expect(try fittedOff.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .off)
         #expect(fittedOff.resultSummary.contains("expert prefetch off"))
@@ -116,13 +119,33 @@ import TurboFieldfare
         #expect(key.options(prefillEnabled: true, prefillChunkTokens: 64).expertPrefetchGuess == .fitted)
     }
 
+    @Test func expertPrefetchReadsDefaultToTwoAndReachTheRuntime() throws {
+        #expect(AppRuntimeOptions().expertPrefetchReadsPerLayer == 2)
+        #expect(AppRuntimeOptions.allowedExpertPrefetchReads == [1, 2])
+        for reads in AppRuntimeOptions.allowedExpertPrefetchReads {
+            let options = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchReadsPerLayer: reads)
+            #expect(try options.resolvedRuntimeConfiguration(forceLogitsHead: false)
+                .earlyExpertReadsPerLayer == reads)
+            #expect(options.resultSummary.contains("expert prefetch fitted ×\(reads)"))
+            let key = AppLoadedRuntimeKey(modelDirectory: URL(fileURLWithPath: "/tmp/m.gturbo"),
+                                          maxContextTokens: 4096, options: options)
+            #expect(key.options(prefillEnabled: true, prefillChunkTokens: 64)
+                .expertPrefetchReadsPerLayer == reads)
+        }
+        for reads in [0, 3, 8] {
+            #expect(throws: AppInferenceError.self) {
+                try AppRuntimeOptions(expertPrefetchReadsPerLayer: reads).validate()
+            }
+        }
+    }
+
     @Test func expertPrefetchResolvesExistingModeAndLoadedOptions() throws {
         let on = AppRuntimeOptions(expertPrefetchEnabled: true)
         #expect(!AppRuntimeOptions().expertPrefetchEnabled)
         let off = AppRuntimeOptions(expertPrefetchEnabled: false)
         #expect(on.expertPrefetchEnabled)
         #expect(on != off)
-        #expect(try on.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .router)
+        #expect(try on.resolvedRuntimeConfiguration(forceLogitsHead: false).earlyExpertRead == .fitted)
         #expect(try off.resolvedRuntimeConfiguration(forceLogitsHead: true).earlyExpertRead == .off)
         let key = AppLoadedRuntimeKey(modelDirectory: URL(fileURLWithPath: "/tmp/m.gturbo"),
                                       maxContextTokens: 4096, options: off)

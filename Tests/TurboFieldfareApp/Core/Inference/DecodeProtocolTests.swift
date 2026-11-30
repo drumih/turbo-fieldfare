@@ -26,14 +26,27 @@ import TurboFieldfareDecodeProtocol
         #expect(try !JSONDecoder().decode(DecodeRuntimeOptions.self, from: legacy).expertPrefetchEnabled)
     }
 
-    @Test func expertPrefetchGuessWireDefaultAndLegacyDecodeAreRouter() throws {
-        #expect(DecodeRuntimeOptions().expertPrefetchGuess == "router")
+    @Test func expertPrefetchWireDefaultsAndLegacyDecodeAreFittedTwoReads() throws {
+        #expect(DecodeRuntimeOptions().expertPrefetchGuess == "fitted")
+        #expect(DecodeRuntimeOptions().expertPrefetchReadsPerLayer == 2)
         let legacy = Data("""
         {"expertCacheSlots":16,"expertCachePolicy":"lfu","prefillEnabled":true,
          "expertPrefetchEnabled":true,
          "prefillChunkTokens":128,"rdadvisePolicy":"off","modelVerification":"full-sha256"}
         """.utf8)
-        #expect(try JSONDecoder().decode(DecodeRuntimeOptions.self, from: legacy).expertPrefetchGuess == "router")
+        let decoded = try JSONDecoder().decode(DecodeRuntimeOptions.self, from: legacy)
+        #expect(decoded.expertPrefetchGuess == "fitted")
+        #expect(decoded.expertPrefetchReadsPerLayer == 2)
+    }
+
+    @Test func outboundRuntimeMappingPreservesExpertPrefetchReads() throws {
+        for reads in AppRuntimeOptions.allowedExpertPrefetchReads {
+            let options = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchReadsPerLayer: reads)
+            let wire = DecodeServiceInferenceClient.decodeRuntimeOptions(options)
+            #expect(wire.expertPrefetchReadsPerLayer == reads)
+            let decoded = try JSONDecoder().decode(DecodeRuntimeOptions.self, from: JSONEncoder().encode(wire))
+            #expect(decoded == wire)
+        }
     }
 
     @Test func outboundRuntimeMappingPreservesExpertPrefetchGuess() throws {

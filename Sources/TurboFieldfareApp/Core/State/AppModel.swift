@@ -293,6 +293,7 @@ public final class AppModel {
             prefillEnabled: settings.prefillEnabled,
             expertPrefetchEnabled: settings.expertPrefetchEnabled,
             expertPrefetchGuess: settings.expertPrefetchGuess,
+            expertPrefetchReadsPerLayer: settings.expertPrefetchReadsPerLayer,
             rdadvisePolicy: settings.rdadvisePolicy,
             visionResidencyPolicy: .onDemand)
         let admitted = Self.admittedContext(settings.contextTokens,
@@ -1082,6 +1083,13 @@ public final class AppModel {
     public func setExpertPrefetchGuess(_ guess: AppExpertPrefetchGuess) {
         guard runtimeOptions.expertPrefetchGuess != guess else { return }
         runtimeOptions.expertPrefetchGuess = guess
+        persistSettings()
+    }
+
+    public func setExpertPrefetchReadsPerLayer(_ reads: Int) {
+        guard AppRuntimeOptions.allowedExpertPrefetchReads.contains(reads),
+              runtimeOptions.expertPrefetchReadsPerLayer != reads else { return }
+        runtimeOptions.expertPrefetchReadsPerLayer = reads
         persistSettings()
     }
 
@@ -2232,6 +2240,7 @@ public final class AppModel {
             prefillEnabled: runtimeOptions.prefillEnabled,
             expertPrefetchEnabled: runtimeOptions.expertPrefetchEnabled,
             expertPrefetchGuess: runtimeOptions.expertPrefetchGuess,
+            expertPrefetchReadsPerLayer: runtimeOptions.expertPrefetchReadsPerLayer,
             newlineShortcut: newlineShortcut,
             showPromptExamples: showPromptExamples,
             textSize: textSize,
