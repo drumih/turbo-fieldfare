@@ -346,6 +346,18 @@ extension RealForwardRunner {
             try finishPendingRoutedCommand(pending, waitIfNeeded: true)
             pendingRoutedCommand = nil
         }
+        if activationDumpActive(position: position),
+            let finalLayer = Self.finalDecodeCaptureLayer(
+                layerCount: cfg.numLayers, layerLimit: dumpLayerLimit)
+        {
+            try dumpActivation(
+                "L\(finalLayer)_mlp_out", h2Buf,
+                count: cfg.hiddenSize, position: position)
+            try dumpActivation(
+                "L\(finalLayer)_moe_acts", moeActs,
+                count: cfg.topKExperts * cfg.moeIntermediateSize,
+                position: position)
+        }
 
         // The fused head skips the vocab buffer and leaves a greedy token in
         // greedyTokenBuf; the logits path writes the complete vector.

@@ -32,7 +32,8 @@ extension RealForwardRunner {
                     if let pending = pendingRoutedCommand {
                         try finishPendingRoutedCommand(pending, waitIfNeeded: true)
                         pendingRoutedCommand = nil
-                        if L <= dumpLayerLimit {
+                        if Self.shouldCaptureCompletedDecodeLayer(L - 1, layerLimit: dumpLayerLimit)
+                        {
                             try dumpActivation(
                                 "L\(L - 1)_mlp_out", h2Buf,
                                 count: cfg.hiddenSize, position: position)

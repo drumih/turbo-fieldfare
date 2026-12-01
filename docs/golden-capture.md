@@ -116,8 +116,12 @@ including `model_weights.bin`, `ngram_table.bin`, 48 packed-expert layers,
 `packed_experts/layout.json`, `ple_constants.json`, and four tokenizer files. A temporary
 `.model_weights.bin.IYfWvmQ899` held 2,398,420,992 bytes against the manifest's
 5,259,474,176-byte resident payload. The route itself is restored and factory/capture
-tests are model-free. The activation stage coverage and detail-layer limit are
-otherwise unchanged: selecting a position does not imply that every prefill
-substage has a row-specific tap. GGUF stage capture keeps its separate opt-in
-format and is not converted to this manifest. No real model was run for this
-generic capture implementation.
+tests are model-free. Scalar decode applies the detail-layer limit to the completed
+layer whose routed command was drained: the boundary layer is included, and the final
+layer writes `mlp_out` and `moe_acts` after its routed command completes. The 32K
+prefill row instrumentation remains incomplete: selecting a position does not imply
+that every prefill substage has a row-specific tap. Completing it requires routing
+selected-row buffers through the prefill attention, projection, and MoE stages and
+reading each only after its producing command completes. GGUF stage capture keeps its
+separate opt-in format and is not converted to this manifest. No real model was run
+for this generic capture implementation.

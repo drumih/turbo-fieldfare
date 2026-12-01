@@ -15,6 +15,16 @@ struct PendingActivationDump {
 extension RealForwardRunner {
     var dumpLayerLimit: Int { Self.dumpLayerLimitSetting }
 
+    static func shouldCaptureCompletedDecodeLayer(_ layer: Int, layerLimit: Int) -> Bool {
+        layer >= 0 && layer <= layerLimit
+    }
+
+    static func finalDecodeCaptureLayer(layerCount: Int, layerLimit: Int) -> Int? {
+        guard layerCount > 0 else { return nil }
+        let layer = layerCount - 1
+        return shouldCaptureCompletedDecodeLayer(layer, layerLimit: layerLimit) ? layer : nil
+    }
+
     static let dumpLayerLimitSetting: Int =
         ProcessInfo.processInfo.environment["TINYTITAN_ACT_DUMP_LAYER_LIMIT"]
         .flatMap { Int($0) } ?? 3
