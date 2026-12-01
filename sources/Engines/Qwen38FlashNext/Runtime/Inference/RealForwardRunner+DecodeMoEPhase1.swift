@@ -22,6 +22,8 @@ extension RealForwardRunner {
         d: UInt32,
         f: UInt32,
         topK: UInt32,
+        rawGate: MTLBuffer? = nil,
+        rawUp: MTLBuffer? = nil,
         ioStatus: MTLBuffer? = nil,
         ioStatusOffset: Int = 0
     ) throws {
@@ -36,7 +38,8 @@ extension RealForwardRunner {
             f: f,
             topK: topK,
             ioStatus: ioStatus,
-            ioStatusOffset: ioStatusOffset)
+            ioStatusOffset: ioStatusOffset,
+            rawGate: rawGate, rawUp: rawUp)
     }
 
     func encodeDecodeRoutedPhase1Subset(
@@ -50,6 +53,8 @@ extension RealForwardRunner {
         d: UInt32,
         f: UInt32,
         topK: UInt32,
+        rawGate: MTLBuffer? = nil,
+        rawUp: MTLBuffer? = nil,
         ioStatus: MTLBuffer? = nil,
         ioStatusOffset: Int = 0
     ) throws {
@@ -67,7 +72,8 @@ extension RealForwardRunner {
             f: f,
             topK: topK,
             ioStatus: ioStatus,
-            ioStatusOffset: ioStatusOffset)
+            ioStatusOffset: ioStatusOffset,
+            rawGate: rawGate, rawUp: rawUp)
     }
 
     /// Phase 1 over the hit slots of a mixed hit/miss plan, encoded ahead of
@@ -78,6 +84,7 @@ extension RealForwardRunner {
     func encodeDecodePlannedHitPhase1(
         plan: RoutedExpertFetchPlan,
         phase1HitSlots: [UInt32],
+        rawGateUp: (gate: MTLBuffer, up: MTLBuffer)?,
         routedOffsets: MoEExpertOffsets,
         d: UInt32,
         f: UInt32,
@@ -109,7 +116,8 @@ extension RealForwardRunner {
             routedOffsets: routedOffsets,
             d: d,
             f: f,
-            topK: topK)
+            topK: topK,
+            rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
         return (argBuf, cb)
     }
 
@@ -124,6 +132,7 @@ extension RealForwardRunner {
     func encodeDecodeEarlyMissFixup(
         load: RoutedExpertLoadOperation,
         phase1MissSlots: [UInt32],
+        rawGateUp: (gate: MTLBuffer, up: MTLBuffer)?,
         phase1HitSplitArgBuf: MTLBuffer?,
         routedOffsets: MoEExpertOffsets,
         d: UInt32,
@@ -163,7 +172,8 @@ extension RealForwardRunner {
                 routedOffsets: routedOffsets,
                 d: d,
                 f: f,
-                topK: topK)
+                topK: topK,
+            rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
         } else {
             try encodeDecodeRoutedPhase1Full(
                 cb,
@@ -172,7 +182,8 @@ extension RealForwardRunner {
                 routedOffsets: routedOffsets,
                 d: d,
                 f: f,
-                topK: topK)
+                topK: topK,
+            rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
         }
         completionClock?.track(cb)
         cb.commit()

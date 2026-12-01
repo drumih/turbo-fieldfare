@@ -31,6 +31,7 @@ constant bool FC_MOE_USE_FC [[function_constant(3)]];
 constant bool FC_MOE_ACT_SILU [[function_constant(4)]];
 constant uint FC_MOE_WEIGHT_BITS [[function_constant(5)]];
 constant bool FC_MOE_EVENT_GATED [[function_constant(6)]];
+constant bool FC_MOE_CAPTURE_GATE_UP [[function_constant(7)]];
 
 /// Whether an event-gated dispatch may dereference its expert slots.
 ///
@@ -817,6 +818,8 @@ kernel void moe_phase1_gate_up_act_u16load(
     constant uint& F [[buffer(5)]],
     constant uint& top_k [[buffer(6)]],
     device const uint* io_status [[buffer(7)]],
+    device float* raw_gate [[buffer(8)]],
+    device float* raw_up [[buffer(9)]],
     uint tg_idx [[threadgroup_position_in_grid]],
     uint sg_idx [[simdgroup_index_in_threadgroup]],
     uint lane [[thread_index_in_simdgroup]]
@@ -848,6 +851,11 @@ kernel void moe_phase1_gate_up_act_u16load(
         (device const bfloat*)(base + re.up_s_off),
         (device const bfloat*)(base + re.up_b_off),
         f, DD, lane);
+    if (lane == 0 && is_function_constant_defined(FC_MOE_CAPTURE_GATE_UP)
+        && FC_MOE_CAPTURE_GATE_UP) {
+        raw_gate[slot * moe_fc_f(F) + f] = gu.x;
+        raw_up[slot * moe_fc_f(F) + f] = gu.y;
+    }
     if (lane == 0) acts[slot * moe_fc_f(F) + f] = half(moe_hidden_activation(gu.x) * gu.y);
 }
 
@@ -915,6 +923,8 @@ kernel void moe_phase1_gate_up_act_subset_u16load(
     device const uint* active_slots [[buffer(7)]],
     constant uint& active_count [[buffer(8)]],
     device const uint* io_status [[buffer(9)]],
+    device float* raw_gate [[buffer(10)]],
+    device float* raw_up [[buffer(11)]],
     uint tg_idx [[threadgroup_position_in_grid]],
     uint sg_idx [[simdgroup_index_in_threadgroup]],
     uint lane [[thread_index_in_simdgroup]]
@@ -945,6 +955,11 @@ kernel void moe_phase1_gate_up_act_subset_u16load(
         (device const bfloat*)(base + re.up_s_off),
         (device const bfloat*)(base + re.up_b_off),
         f, DD, lane);
+    if (lane == 0 && is_function_constant_defined(FC_MOE_CAPTURE_GATE_UP)
+        && FC_MOE_CAPTURE_GATE_UP) {
+        raw_gate[slot * moe_fc_f(F) + f] = gu.x;
+        raw_up[slot * moe_fc_f(F) + f] = gu.y;
+    }
     if (lane == 0) acts[slot * moe_fc_f(F) + f] = half(moe_hidden_activation(gu.x) * gu.y);
 }
 

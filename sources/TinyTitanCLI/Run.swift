@@ -180,13 +180,21 @@ public func run(
                     }
                 let routerLayers =
                     install.arch.numExperts > 0 ? Array(0..<install.arch.numLayers) : []
+                let rawGateUpEnabled = environment["TINYTITAN_ACT_DUMP_MOE_GATE_UP"] == "1"
+                let captureLayerLimit =
+                    environment["TINYTITAN_ACT_DUMP_LAYER_LIMIT"].flatMap(Int.init) ?? 3
+                let rawGateUpLayers =
+                    rawGateUpEnabled
+                    ? (0..<install.arch.numLayers).filter { $0 <= captureLayerLimit } : []
                 let promptCount = args.promptIDs?.count ?? 0
                 let executedCount = promptCount + max(0, summary.generatedTokenIDs.count - 1)
                 artifacts = try GoldenCaptureArtifact.freeze(
                     root: URL(fileURLWithPath: captureRoot), requiredPositions: positions,
                     requiredDecisionPositions: Array(0..<executedCount),
                     qsaLayers: qsaLayers, routerLayers: routerLayers,
-                    pleLayers: install.arch.pleLayerIndices ?? [])
+                    pleLayers: install.arch.pleLayerIndices ?? [],
+                    moeGateUpLayers: rawGateUpLayers,
+                    moeGateUpSlots: rawGateUpEnabled ? install.arch.topKExperts : 0)
             } else {
                 artifacts = []
             }

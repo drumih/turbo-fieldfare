@@ -132,6 +132,33 @@ import Testing
         }
     }
 
+    @Test func frozenCaptureRequiresRawGateAndUpForEveryEnabledSlot() throws {
+        let root = try captureRootWithDecision(ple: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let probe = root.appendingPathComponent("pos0")
+        try Data("abc".utf8).write(to: probe.appendingPathComponent("token.txt"))
+        for slot in 0..<2 {
+            for kind in ["gate", "up"] {
+                try Data(repeating: 0, count: 8).write(
+                    to: probe.appendingPathComponent("moe_layer2_slot\(slot)_\(kind).f32"))
+            }
+        }
+        let artifacts = try GoldenCaptureArtifact.freeze(
+            root: root, requiredPositions: [0],
+            moeGateUpLayers: [2], moeGateUpSlots: 2)
+        #expect(
+            artifacts.contains(where: {
+                $0.relativePath == "pos0/moe_layer2_slot1_gate.f32" && $0.byteCount == 8
+            }))
+        try FileManager.default.removeItem(
+            at: probe.appendingPathComponent("moe_layer2_slot1_up.f32"))
+        #expect(throws: GoldenCaptureError.self) {
+            _ = try GoldenCaptureArtifact.freeze(
+                root: root, requiredPositions: [0],
+                moeGateUpLayers: [2], moeGateUpSlots: 2)
+        }
+    }
+
     @Test func frozenManifestRejectsMissingHashes() throws {
         var missing = manifest()
         missing.provenance.installManifestSHA256 = nil

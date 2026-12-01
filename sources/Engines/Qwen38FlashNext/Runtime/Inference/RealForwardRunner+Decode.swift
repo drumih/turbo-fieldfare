@@ -357,6 +357,7 @@ extension RealForwardRunner {
                 "L\(finalLayer)_moe_acts", moeActs,
                 count: cfg.topKExperts * cfg.moeIntermediateSize,
                 position: position)
+            try dumpRawGateUp(layer: finalLayer, position: position)
         }
 
         // The fused head skips the vocab buffer and leaves a greedy token in

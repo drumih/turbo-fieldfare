@@ -98,6 +98,16 @@ extension RealForwardRunner {
             cfg.topKExperts, label: "decode.prefetchPredictionWeights")
         bp.moeActs = try buf(
             cfg.topKExperts * cfg.moeIntermediateSize, label: "decode.moeActs")
+        bp.moeRawGateUpCapture =
+            Self.rawGateUpCaptureRequested
+            ? (
+                gate: try buf(
+                    cfg.topKExperts * cfg.moeIntermediateSize, MemoryLayout<Float>.stride,
+                    label: "decode.moeRawGate"),
+                up: try buf(
+                    cfg.topKExperts * cfg.moeIntermediateSize, MemoryLayout<Float>.stride,
+                    label: "decode.moeRawUp")
+            ) : nil
         bp.moeHitActiveSlots = try buf(
             cfg.topKExperts, MemoryLayout<UInt32>.size, label: "decode.moeHitActiveSlots")
         bp.moeMissActiveSlots = try buf(

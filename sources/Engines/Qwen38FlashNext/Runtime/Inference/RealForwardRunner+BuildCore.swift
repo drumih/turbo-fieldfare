@@ -344,6 +344,12 @@ extension RealForwardRunner {
         let captureRoot = captureEnvironment["TINYTITAN_ACT_DUMP"].map {
             URL(fileURLWithPath: $0)
         }
+        if Self.rawGateUpCaptureRequested {
+            guard captureRoot != nil, model.routedExpertWeightBits == 4 else {
+                throw GoldenCaptureError.missingCaptureData(
+                    "raw gate/up capture requires a capture store and Q4 routed experts")
+            }
+        }
         let capturePositions = try ActivationDumpPositionSet.fromEnvironment(
             captureEnvironment)
         bp.activationDumpDirectory = .some(captureRoot)

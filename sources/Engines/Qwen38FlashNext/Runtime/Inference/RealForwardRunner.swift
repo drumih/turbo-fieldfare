@@ -164,6 +164,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
     var lastPredictedNext2Layer: [Int] = []
     // Persistent MoE scratch, allocated once; about 56 KiB at production shape.
     let moeActs: MTLBuffer  // [topK * FmoE] FP16
+    let moeRawGateUpCapture: (gate: MTLBuffer, up: MTLBuffer)?
     /// Width-2 MTP verify scratch (B2 pair schedule): per-row activation and
     /// output buffers plus two persistent routed argument buffers, created on
     /// first verify. Per-row buffers are deliberately *separate allocations*,
@@ -372,6 +373,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, ContextWindowReporti
         self.prefetchPredictionWeights =
             Self.staged(bp.prefetchPredictionWeights, "prefetchPredictionWeights")
         self.moeActs = Self.staged(bp.moeActs, "moeActs")
+        self.moeRawGateUpCapture = Self.staged(bp.moeRawGateUpCapture, "moeRawGateUpCapture")
         self.moeHitActiveSlots = Self.staged(bp.moeHitActiveSlots, "moeHitActiveSlots")
         self.moeMissActiveSlots = Self.staged(bp.moeMissActiveSlots, "moeMissActiveSlots")
         self.residencyHitCount = Self.staged(bp.residencyHitCount, "residencyHitCount")

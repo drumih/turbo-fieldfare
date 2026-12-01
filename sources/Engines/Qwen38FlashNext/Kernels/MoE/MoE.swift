@@ -85,6 +85,10 @@ final class MoE {
     let phase1U16SpecializedPSO: MTLComputePipelineState
     let phase1SubsetU16PSO: MTLComputePipelineState
     let phase1SubsetU16SpecializedPSO: MTLComputePipelineState
+    let phase1U16CapturePSO: MTLComputePipelineState
+    let phase1U16SpecializedCapturePSO: MTLComputePipelineState
+    let phase1SubsetU16CapturePSO: MTLComputePipelineState
+    let phase1SubsetU16SpecializedCapturePSO: MTLComputePipelineState
     let phase2ReduceK8PSO: MTLComputePipelineState
     let phase2ReduceK8SpecializedPSO: MTLComputePipelineState
     /// Used when top-k is not 8; the k8 kernels stay the golden path.
@@ -199,6 +203,17 @@ final class MoE {
         self.phase1SubsetU16SpecializedPSO = try context.pipeline(
             phase1SubsetName,
             constants: moeConstants)
+        let captureConstant = [MetalFunctionConstant(index: 7, value: .bool(true))]
+        self.phase1U16CapturePSO = try context.pipeline(
+            phase1Name,
+            constants: activationConstants + weightConstants + ioConstants + captureConstant)
+        self.phase1U16SpecializedCapturePSO = try context.pipeline(
+            phase1Name, constants: moeConstants + captureConstant)
+        self.phase1SubsetU16CapturePSO = try context.pipeline(
+            phase1SubsetName,
+            constants: activationConstants + weightConstants + ioConstants + captureConstant)
+        self.phase1SubsetU16SpecializedCapturePSO = try context.pipeline(
+            phase1SubsetName, constants: moeConstants + captureConstant)
         self.phase2ReduceK8PSO = try context.pipeline(
             phase2Name, constants: weightConstants + ioConstants)
         let phase2KNName =

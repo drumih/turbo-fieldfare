@@ -94,6 +94,7 @@ extension RealForwardRunner {
         var prefetchPrediction2Weights: MTLBuffer?
         var prefetchPredictionWeights: MTLBuffer?
         var moeActs: MTLBuffer?
+        var moeRawGateUpCapture: (gate: MTLBuffer, up: MTLBuffer)??
         var moeHitActiveSlots: MTLBuffer?
         var moeMissActiveSlots: MTLBuffer?
         var residencyHitCount: MTLBuffer?

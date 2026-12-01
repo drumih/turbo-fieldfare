@@ -23,9 +23,15 @@ extension MoE {
         f: UInt32,
         topK: UInt32,
         ioStatus: MTLBuffer? = nil,
-        ioStatusOffset: Int = 0
+        ioStatusOffset: Int = 0,
+        rawGate: MTLBuffer? = nil,
+        rawUp: MTLBuffer? = nil
     ) throws {
         validate(routedBlobs: routedBlobs, topK: topK)
+        guard (rawGate == nil) == (rawUp == nil) else {
+            throw ModelError.internalInconsistency(
+                detail: "raw gate/up capture needs both output buffers")
+        }
         var dimension = d
         var intermediate = f
         var expertCount = topK
@@ -34,8 +40,8 @@ extension MoE {
         }
         encoder.setComputePipelineState(
             useRealDecodeConstants(d: d, f: f)
-                ? phase1U16SpecializedPSO
-                : phase1U16PSO)
+                ? (rawGate == nil ? phase1U16SpecializedPSO : phase1U16SpecializedCapturePSO)
+                : (rawGate == nil ? phase1U16PSO : phase1U16CapturePSO))
         encoder.setBuffer(routedArgBuffer, offset: 0, index: 0)
         for buffer in routedBlobs { encoder.useResource(buffer, usage: .read) }
         var offsets = routedOffsets
@@ -49,6 +55,10 @@ extension MoE {
             ioStatus ?? alwaysReadyIOStatus,
             offset: ioStatus == nil ? 0 : ioStatusOffset,
             index: 7)
+        if let rawGate, let rawUp {
+            encoder.setBuffer(rawGate, offset: 0, index: 8)
+            encoder.setBuffer(rawUp, offset: 0, index: 9)
+        }
         // Phase-1 uses 16 rows per threadgroup (threadgroup-staged x), so the
         // dispatch is (topK*f)/16 groups of 512 threads.
         encoder.dispatchThreadgroups(
@@ -71,10 +81,16 @@ extension MoE {
         f: UInt32,
         topK: UInt32,
         ioStatus: MTLBuffer? = nil,
-        ioStatusOffset: Int = 0
+        ioStatusOffset: Int = 0,
+        rawGate: MTLBuffer? = nil,
+        rawUp: MTLBuffer? = nil
     ) throws {
         guard activeCount > 0 else { return }
         validate(routedBlobs: routedBlobs, topK: topK)
+        guard (rawGate == nil) == (rawUp == nil) else {
+            throw ModelError.internalInconsistency(
+                detail: "raw gate/up capture needs both output buffers")
+        }
         precondition(activeSlotIndices.count == Int(activeCount))
         var dimension = d
         var intermediate = f
@@ -85,8 +101,9 @@ extension MoE {
         }
         encoder.setComputePipelineState(
             useRealDecodeConstants(d: d, f: f)
-                ? phase1SubsetU16SpecializedPSO
-                : phase1SubsetU16PSO)
+                ? (rawGate == nil
+                    ? phase1SubsetU16SpecializedPSO : phase1SubsetU16SpecializedCapturePSO)
+                : (rawGate == nil ? phase1SubsetU16PSO : phase1SubsetU16CapturePSO))
         encoder.setBuffer(routedArgBuffer, offset: 0, index: 0)
         for slot in activeSlotIndices {
             encoder.useResource(routedBlobs[Int(slot)], usage: .read)
@@ -104,6 +121,10 @@ extension MoE {
             ioStatus ?? alwaysReadyIOStatus,
             offset: ioStatus == nil ? 0 : ioStatusOffset,
             index: 9)
+        if let rawGate, let rawUp {
+            encoder.setBuffer(rawGate, offset: 0, index: 10)
+            encoder.setBuffer(rawUp, offset: 0, index: 11)
+        }
         // Phase-1 uses 16 rows per threadgroup (threadgroup-staged x).
         encoder.dispatchThreadgroups(
             MTLSize(width: (Int(activeCount * f) + 15) / 16, height: 1, depth: 1),

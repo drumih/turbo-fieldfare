@@ -148,6 +148,42 @@ import TinyTitanCore
                 + 3 * 512 * MemoryLayout<Float>.stride)
     }
 
+    @Test func rawGateUpCaptureSplitsSlotMajorFP32BuffersInOrder() throws {
+        let directory = root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try GoldenCaptureStore(
+            root: directory, positions: ActivationDumpPositionSet([3]), maxBytes: 4_096)
+        try store.captureRawGateUp(
+            layer: 2, position: 3, slotCount: 2,
+            gate: [0.5, -1, 2.5, 3], up: [4, 5, -6, 7])
+
+        let expected: [(Int, [Float], [Float])] = [
+            (0, [0.5, -1], [4, 5]), (1, [2.5, 3], [-6, 7]),
+        ]
+        for (slot, expectedGate, expectedUp) in expected {
+            let gate = try Data(
+                contentsOf: directory.appendingPathComponent(
+                    "pos3/moe_layer2_slot\(slot)_gate.f32"))
+            let up = try Data(
+                contentsOf: directory.appendingPathComponent(
+                    "pos3/moe_layer2_slot\(slot)_up.f32"))
+            #expect(gate.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 } } == expectedGate)
+            #expect(up.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 } } == expectedUp)
+        }
+        #expect(throws: GoldenCaptureError.self) {
+            try store.captureRawGateUp(
+                layer: 2, position: 3, slotCount: 2, gate: [1, 2, 3], up: [3, 4, 5])
+        }
+        #expect(throws: GoldenCaptureError.self) {
+            try store.captureRawGateUp(
+                layer: 2, position: 3, slotCount: 0, gate: [], up: [])
+        }
+        #expect(throws: GoldenCaptureError.self) {
+            try store.captureRawGateUp(
+                layer: 2, position: 4, slotCount: 1, gate: [1], up: [2])
+        }
+    }
+
     @Test func captureBudgetExhaustionPreventsTheWrite() throws {
         let directory = root()
         defer { try? FileManager.default.removeItem(at: directory) }

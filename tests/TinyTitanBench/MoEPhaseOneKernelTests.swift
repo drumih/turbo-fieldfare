@@ -118,5 +118,94 @@ import Testing
         #expect(cb.error == nil)
         let values = acts.contents().assumingMemoryBound(to: UInt16.self)
         #expect(values[0] != 0, "phase-1 wrote a zero activation")
+
+        let capturePipeline = try context.pipeline(
+            "moe_phase1_gate_up_act_u16load",
+            constants: [MetalFunctionConstant(index: 7, value: .bool(true))],
+            maxTotalThreadsPerThreadgroup: 512)
+        let captureActs = try #require(
+            device.makeBuffer(length: acts.length, options: .storageModeShared))
+        let rawGate = try #require(
+            device.makeBuffer(
+                length: Int(topK * F) * MemoryLayout<Float>.stride,
+                options: .storageModeShared))
+        let rawUp = try #require(
+            device.makeBuffer(length: rawGate.length, options: .storageModeShared))
+        memset(captureActs.contents(), 0, captureActs.length)
+        memset(rawGate.contents(), 0, rawGate.length)
+        memset(rawUp.contents(), 0, rawUp.length)
+        let captureCB = try #require(context.queue.makeCommandBuffer())
+        let capture = try #require(captureCB.makeComputeCommandEncoder())
+        capture.setComputePipelineState(capturePipeline)
+        capture.setBuffer(arguments, offset: 0, index: 0)
+        capture.setBytes(&offsets, length: MemoryLayout<Offsets>.stride, index: 1)
+        capture.setBuffer(x, offset: 0, index: 2)
+        capture.setBuffer(captureActs, offset: 0, index: 3)
+        capture.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 4)
+        capture.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 5)
+        capture.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 6)
+        capture.setBuffer(io, offset: 0, index: 7)
+        capture.setBuffer(rawGate, offset: 0, index: 8)
+        capture.setBuffer(rawUp, offset: 0, index: 9)
+        for buffer in blobs { capture.useResource(buffer, usage: .read) }
+        capture.dispatchThreadgroups(
+            MTLSize(width: Int(topK * F) / 16, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 512, height: 1, depth: 1))
+        capture.endEncoding()
+        captureCB.commit()
+        captureCB.waitUntilCompleted()
+
+        #expect(captureCB.error == nil)
+        #expect(rawGate.contents().load(as: Float.self) != 0)
+        #expect(rawUp.contents().load(as: Float.self) != 0)
+        #expect(
+            Data(bytes: captureActs.contents(), count: captureActs.length)
+                == Data(bytes: acts.contents(), count: acts.length))
+        let expectedGate = Data(bytes: rawGate.contents(), count: rawGate.length)
+        let expectedUp = Data(bytes: rawUp.contents(), count: rawUp.length)
+
+        let subsetPipeline = try context.pipeline(
+            "moe_phase1_gate_up_act_subset_u16load",
+            constants: [MetalFunctionConstant(index: 7, value: .bool(true))],
+            maxTotalThreadsPerThreadgroup: 512)
+        let subsetActs = try #require(
+            device.makeBuffer(length: acts.length, options: .storageModeShared))
+        let activeSlots = try #require(
+            device.makeBuffer(
+                length: Int(topK) * MemoryLayout<UInt32>.stride,
+                options: .storageModeShared))
+        let slotPointer = activeSlots.contents().bindMemory(
+            to: UInt32.self, capacity: Int(topK))
+        for slot in 0..<Int(topK) { slotPointer[slot] = UInt32(slot) }
+        var activeCount = topK
+        let subsetCB = try #require(context.queue.makeCommandBuffer())
+        let subset = try #require(subsetCB.makeComputeCommandEncoder())
+        subset.setComputePipelineState(subsetPipeline)
+        subset.setBuffer(arguments, offset: 0, index: 0)
+        subset.setBytes(&offsets, length: MemoryLayout<Offsets>.stride, index: 1)
+        subset.setBuffer(x, offset: 0, index: 2)
+        subset.setBuffer(subsetActs, offset: 0, index: 3)
+        subset.setBytes(&d, length: MemoryLayout<UInt32>.size, index: 4)
+        subset.setBytes(&f, length: MemoryLayout<UInt32>.size, index: 5)
+        subset.setBytes(&k, length: MemoryLayout<UInt32>.size, index: 6)
+        subset.setBuffer(activeSlots, offset: 0, index: 7)
+        subset.setBytes(&activeCount, length: MemoryLayout<UInt32>.size, index: 8)
+        subset.setBuffer(io, offset: 0, index: 9)
+        subset.setBuffer(rawGate, offset: 0, index: 10)
+        subset.setBuffer(rawUp, offset: 0, index: 11)
+        for buffer in blobs { subset.useResource(buffer, usage: .read) }
+        subset.dispatchThreadgroups(
+            MTLSize(width: Int(topK * F) / 16, height: 1, depth: 1),
+            threadsPerThreadgroup: MTLSize(width: 512, height: 1, depth: 1))
+        subset.endEncoding()
+        subsetCB.commit()
+        subsetCB.waitUntilCompleted()
+
+        #expect(subsetCB.error == nil)
+        #expect(Data(bytes: rawGate.contents(), count: rawGate.length) == expectedGate)
+        #expect(Data(bytes: rawUp.contents(), count: rawUp.length) == expectedUp)
+        #expect(
+            Data(bytes: subsetActs.contents(), count: subsetActs.length)
+                == Data(bytes: acts.contents(), count: acts.length))
     }
 }

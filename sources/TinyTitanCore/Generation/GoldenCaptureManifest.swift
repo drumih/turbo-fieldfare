@@ -176,8 +176,12 @@ public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
 
     public static func freeze(
         root: URL, requiredPositions: [Int], requiredDecisionPositions: [Int] = [],
-        qsaLayers: [Int] = [], routerLayers: [Int] = [], pleLayers: [Int] = []
+        qsaLayers: [Int] = [], routerLayers: [Int] = [], pleLayers: [Int] = [],
+        moeGateUpLayers: [Int] = [], moeGateUpSlots: Int = 0
     ) throws -> [GoldenCaptureArtifact] {
+        guard moeGateUpLayers.isEmpty ? moeGateUpSlots == 0 : moeGateUpSlots > 0 else {
+            throw GoldenCaptureError.invalidManifest("invalid raw gate/up slot coverage")
+        }
         let identityData = try BoundedMetadataRead.read(
             fileAt: root.appendingPathComponent("capture-run.json"), maxBytes: 4_096)
         let identity = try JSONDecoder().decode(
@@ -223,6 +227,15 @@ public struct GoldenCaptureArtifact: Codable, Equatable, Sendable {
             }
             if !pleLayers.isEmpty {
                 try requireFile(directory.appendingPathComponent("ple.json"))
+            }
+            for layer in moeGateUpLayers {
+                for slot in 0..<moeGateUpSlots {
+                    for kind in ["gate", "up"] {
+                        try requireFile(
+                            directory.appendingPathComponent(
+                                "moe_layer\(layer)_slot\(slot)_\(kind).f32"))
+                    }
+                }
             }
         }
         guard

@@ -107,6 +107,25 @@ For the FP16 parity route, use `--kv-bits 16` and
 `TINYTITAN_SEQUENTIAL_HC_PREFILL=1`; trace-only next-layer router probes are
 suppressed during capture so they cannot overwrite authoritative logits.
 
+## Raw persistent-Q4 gate/up records
+
+`TINYTITAN_ACT_DUMP_MOE_GATE_UP=1` opts into scalar-decode phase-1 capture and
+requires the normal capture store, Q4 routed weights, selected probe positions, and the
+inclusive activation layer limit. Full and subset kernels write the existing FP32
+`float2` result before SwiGLU; the activation computation is unchanged. Records drain
+with the completed routed command.
+
+For layer `L`, absolute position `N`, and zero-based route slot `S`, the files are
+`pos<N>/moe_layer<L>_slot<S>_gate.f32` and
+`pos<N>/moe_layer<L>_slot<S>_up.f32`. Each contains exactly `moeIntermediateSize`
+contiguous native-endian FP32 values in intermediate-channel order. Slot identity is the
+router rank, not the expert ID; `router_layer<L>.u32` supplies the corresponding IDs.
+The store rejects inconsistent widths, unselected positions, missing buffers, and budget
+overflow. Freezing with this option requires both files for every selected scalar-decode
+position, enabled layer, and route slot. Prefill and wide-verify paths do not emit these
+records, so enabling this option with positions that run only through those paths fails
+freezing rather than silently accepting missing coverage.
+
 ## Remaining limits
 
 Qwen 3.8 execution and model-derived parity evidence remain blocked on a complete,

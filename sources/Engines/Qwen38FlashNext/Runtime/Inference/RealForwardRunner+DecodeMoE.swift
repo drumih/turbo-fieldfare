@@ -52,6 +52,7 @@ extension RealForwardRunner {
         recordRouteTrace(layer: L, position: position, experts: experts)
 
         let routedOffsets = try model.routedExpertOffsets(layer: L)
+        let rawGateUp = try rawGateUpCaptureBuffers(layer: L, position: position)
         let topK = UInt32(cfg.topKExperts)
         let canUsePlannedFetch = cfg.topKExperts <= moe.maxStreamedExperts
         let residentBeforePlan =
@@ -144,6 +145,7 @@ extension RealForwardRunner {
             let plannedHit = try encodeDecodePlannedHitPhase1(
                 plan: plan,
                 phase1HitSlots: phase1HitSlots,
+                rawGateUp: rawGateUp,
                 routedOffsets: routedOffsets,
                 d: D,
                 f: FmoE,
@@ -228,6 +230,7 @@ extension RealForwardRunner {
             if let fixup = try await encodeDecodeEarlyMissFixup(
                 load: plannedLoad,
                 phase1MissSlots: phase1MissSlots,
+                rawGateUp: rawGateUp,
                 phase1HitSplitArgBuf: phase1HitSplitArgBuf,
                 routedOffsets: routedOffsets,
                 d: D,
@@ -250,6 +253,7 @@ extension RealForwardRunner {
             if let fixup = try await encodeDecodeEarlyMissFixup(
                 load: deferredLoad,
                 phase1MissSlots: phase1MissSlots,
+                rawGateUp: rawGateUp,
                 phase1HitSplitArgBuf: phase1HitSplitArgBuf,
                 routedOffsets: routedOffsets,
                 d: D,
@@ -341,6 +345,7 @@ extension RealForwardRunner {
                 d: D,
                 f: FmoE,
                 topK: topK,
+                rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up,
                 ioStatus: ioStatus?.0,
                 ioStatusOffset: ioStatus?.1 ?? 0)
         } else if phase1MissCB == nil {
@@ -356,6 +361,7 @@ extension RealForwardRunner {
                 d: D,
                 f: FmoE,
                 topK: topK,
+                rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up,
                 ioStatus: ioStatus?.0,
                 ioStatusOffset: ioStatus?.1 ?? 0)
         }

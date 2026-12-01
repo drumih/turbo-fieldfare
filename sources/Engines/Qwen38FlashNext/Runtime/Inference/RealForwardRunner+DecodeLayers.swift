@@ -42,6 +42,7 @@ extension RealForwardRunner {
                                 count: cfg.topKExperts
                                     * cfg.moeIntermediateSize,
                                 position: position)
+                            try dumpRawGateUp(layer: L - 1, position: position)
                         }
                     }
                     try dumpActivation(

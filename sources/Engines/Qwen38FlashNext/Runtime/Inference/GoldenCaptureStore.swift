@@ -130,6 +130,35 @@ final class GoldenCaptureStore {
         }
     }
 
+    func captureRawGateUp(
+        layer: Int,
+        position: Int,
+        slotCount: Int,
+        gate: [Float],
+        up: [Float]
+    ) throws {
+        guard layer >= 0, position >= 0, positions.contains(position),
+            slotCount > 0, gate.count == up.count,
+            gate.count.isMultiple(of: slotCount)
+        else {
+            throw GoldenCaptureError.missingCaptureData(
+                "invalid raw gate/up capture at layer \(layer), position \(position)")
+        }
+        let width = gate.count / slotCount
+        for slot in 0..<slotCount {
+            let start = slot * width
+            let end = start + width
+            for (kind, values) in [("gate", gate), ("up", up)] {
+                let data = values.withUnsafeBytes { raw in
+                    Data(raw[start * MemoryLayout<Float>.stride..<end * MemoryLayout<Float>.stride])
+                }
+                try write(
+                    data,
+                    relativePath: "pos\(position)/moe_layer\(layer)_slot\(slot)_\(kind).f32")
+            }
+        }
+    }
+
     func captureRouter(
         layer: Int, position: Int, expertIDs: [UInt32],
         weights: [Float16], logits: [Float]
