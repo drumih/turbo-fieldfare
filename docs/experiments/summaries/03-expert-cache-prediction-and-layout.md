@@ -171,8 +171,9 @@ capacity and memory cost.
   +14.4 to +21.7% and fitted beat router by +4.0 to +7.7%, with precision
   0.83–0.87 against 0.69–0.72. See the
   [results and limitations](../../BENCHMARKS.md#speculative-expert-prefetch).
-- **Disposition:** Retained opt-in, off by default in 0.10.0; `router` is the
-  default prediction when it is on, `fitted` opt-in.
+- **Disposition:** Retained opt-in, off by default. When it is on, it reads
+  two experts per layer (+2.9 to +21.6% over one on the M1), and the app
+  defaults to `fitted`. It is meant for 8 to 16 GB Macs.
 - **Lesson:** Prediction gains depend on workload and host.
 
 [Previous: Decode, MoE, INT4, and router](02-decode-moe-int4-and-router.md) |
