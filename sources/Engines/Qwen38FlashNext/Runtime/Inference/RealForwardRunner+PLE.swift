@@ -160,7 +160,7 @@ extension RealForwardRunner {
     func encodePLEPrefill(
         commandBuffer: MTLCommandBuffer,
         hidden: MTLBuffer,
-        layer: Int, tokens: Int, eps: Float
+        layer: Int, startPosition: Int, tokens: Int, eps: Float
     ) throws {
         guard let ple = pleBlock,
             cfg.ple.layerIndices.contains(layer)
@@ -172,12 +172,19 @@ extension RealForwardRunner {
             normQuery: vector(try model.pleNormQuery(layer: layer)),
             normConv: vector(try model.pleNormConv(layer: layer)),
             conv1d: vector(try model.pleConv(layer: layer)))
+        try snapshotPrefillPLEInput(
+            layer: layer, ple: ple, hidden: hidden,
+            startPosition: startPosition, tokenCount: tokens,
+            commandBuffer: commandBuffer)
         if decodeOrderVerify {
             // A wide verify pass reproduces decode's per-row GEMV.
             try ple.encodeRows(
                 commandBuffer: commandBuffer,
                 streamsBuffer: hidden, weights: weights,
                 tokens: tokens, eps: eps, project: ple.decodeOrderProjection)
+            try snapshotPrefillPLEOutputs(
+                layer: layer, ple: ple, startPosition: startPosition,
+                tokenCount: tokens, commandBuffer: commandBuffer)
             return
         }
         try ple.encodeRows(
@@ -212,6 +219,9 @@ extension RealForwardRunner {
                 x: x, y: y,
                 t: count, n: rows, k: columns)
         }
+        try snapshotPrefillPLEOutputs(
+            layer: layer, ple: ple, startPosition: startPosition,
+            tokenCount: tokens, commandBuffer: commandBuffer)
     }
 
     private func projection(_ view: TensorView) -> PLEBlock.Projection {

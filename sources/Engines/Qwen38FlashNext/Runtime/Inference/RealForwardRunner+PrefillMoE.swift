@@ -21,6 +21,7 @@ extension RealForwardRunner {
         layer L: Int,
         scratch: PrefillChunkScratchBuffers,
         tokenCount t: Int,
+        startPosition: Int,
         hiddenSize D: Int
     ) throws {
         // Commit and drain the incoming buffer first: it carries this layer's
@@ -31,6 +32,8 @@ extension RealForwardRunner {
         // confident nonsense rather than as an error.
         cb.commit()
         try waitForCompletion(cb)
+        try dumpPrefillAttentionCaptures(
+            layer: L, scratch: scratch, startPosition: startPosition, tokenCount: t)
         guard let sharedCB = ctx.queue.makeCommandBuffer() else {
             throw ModelError.residentBufferWrapFailed
         }
@@ -100,7 +103,7 @@ extension RealForwardRunner {
         if cfg.numExperts == 0 {
             try encodeDenseFFNPrefill(
                 cb: &cb, layer: L, scratch: scratch,
-                tokenCount: t, hiddenSize: D)
+                tokenCount: t, startPosition: startPosition, hiddenSize: D)
             return
         }
         guard let routerView = views.router else {
@@ -148,6 +151,8 @@ extension RealForwardRunner {
                 : "prefill_attn_router", cb)
         try capturePrefillRouters(
             layer: L, startPosition: startPosition, rows: t, scratch: scratch)
+        try dumpPrefillAttentionCaptures(
+            layer: L, scratch: scratch, startPosition: startPosition, tokenCount: t)
 
         let routeCount = t * cfg.topKExperts
         let idPtr = scratch.routeIDs.contents()

@@ -40,11 +40,12 @@ extension RealForwardRunner {
         rows: Int,
         views: LayerPrefillQKVViews,
         scratch: PrefillChunkScratchBuffers,
+        startPosition: Int,
         hiddenSize D: Int
     ) async throws {
         let outcome = try await encodeVerifyPairBody(
             cb: &cb, layer: L, rows: rows, views: views, scratch: scratch,
-            hiddenSize: D)
+            startPosition: startPosition, hiddenSize: D)
         try waitForCompletion(outcome.routedCB)
         if let start = wideVerifyDumpStart, L <= dumpLayerLimit {
             for row in 0..<rows where activationDumpActive(position: start + row) {
@@ -70,6 +71,7 @@ extension RealForwardRunner {
         rows t: Int,
         views: LayerPrefillQKVViews,
         scratch: PrefillChunkScratchBuffers,
+        startPosition: Int,
         hiddenSize D: Int
     ) async throws -> VerifyPairOutcome {
         guard t >= 1, t <= scratch.layout.chunkTokens else {
@@ -97,6 +99,8 @@ extension RealForwardRunner {
             role: cfg.layerIsLinear(L)
                 ? "prefill_gdn_router"
                 : "prefill_attn_router", cb)
+        try dumpPrefillAttentionCaptures(
+            layer: L, scratch: scratch, startPosition: startPosition, tokenCount: t)
         try dumpVerifyStageRows(layer: L, rows: t, scratch: scratch, hiddenSize: D)
 
         let idPtr = scratch.routeIDs.contents()

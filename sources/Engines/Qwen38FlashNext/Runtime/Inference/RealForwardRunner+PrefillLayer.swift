@@ -167,6 +167,9 @@ extension RealForwardRunner {
                 }
             }
         }
+        try snapshotPrefillRows(
+            "embed", scratch.hidden, width: residualWidth,
+            startPosition: startPosition, tokenCount: t, commandBuffer: cb)
 
         // Track A: whether this chunk's full-attention layers run on the ANE.
         // The MTP verify (two-row projection / GDN snapshot), MTP adapter
@@ -279,11 +282,14 @@ extension RealForwardRunner {
         model.beginOpeningRoutedExpertStreamer(layer: L)
         let views = layerViews[L]
 
+        try snapshotPrefillRows(
+            "L\(L)_entry", scratch.hidden, width: residualWidth,
+            startPosition: startPosition, tokenCount: t, commandBuffer: cb)
         if cfg.ple.layerIndices.contains(L) {
             try encodePLEPrefill(
                 commandBuffer: cb,
                 hidden: scratch.hidden,
-                layer: L, tokens: t, eps: eps)
+                layer: L, startPosition: startPosition, tokens: t, eps: eps)
         }
         try encodeResidualEntryPrefill(
             commandBuffer: cb,
@@ -327,7 +333,7 @@ extension RealForwardRunner {
         if verifyRoutedMoE {
             try await encodeRoutedMoEVerifyRows(
                 cb: &cb, layer: L, rows: t, views: views, scratch: scratch,
-                hiddenSize: D)
+                startPosition: startPosition, hiddenSize: D)
         } else {
             try await encodeRoutedMoEPrefill(
                 cb: &cb, layer: L, views: views, scratch: scratch,
@@ -395,9 +401,9 @@ extension RealForwardRunner {
         }
     }
 
-    /// The activation-dump half of `runPrefillLayer`: every layer's post-MoE
-    /// residual when the all-layers switch is on, then this layer's final
-    /// hidden. Off by default; extract of the same function.
+    /// Completion-time activation dumps: canonical selected MLP rows, every
+    /// layer's post-MoE residual when the all-layers switch is on, then this
+    /// layer's final hidden. Off by default; extract of the same function.
     private func dumpPrefillLayerOutputs(
         layer L: Int,
         scratch: PrefillChunkScratchBuffers,
@@ -405,6 +411,8 @@ extension RealForwardRunner {
         hiddenSize D: Int,
         startPosition: Int
     ) throws {
+        try dumpPrefillMLPOutput(
+            layer: L, scratch: scratch, startPosition: startPosition, tokenCount: t)
         // Debug: dump every layer's residual when asked, so a bisect can name
         // the layer where a run leaves the finite range. Off by default.
         if activationDumpActive(position: startPosition),

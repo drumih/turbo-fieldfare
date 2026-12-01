@@ -118,10 +118,11 @@ including `model_weights.bin`, `ngram_table.bin`, 48 packed-expert layers,
 5,259,474,176-byte resident payload. The route itself is restored and factory/capture
 tests are model-free. Scalar decode applies the detail-layer limit to the completed
 layer whose routed command was drained: the boundary layer is included, and the final
-layer writes `mlp_out` and `moe_acts` after its routed command completes. The 32K
-prefill row instrumentation remains incomplete: selecting a position does not imply
-that every prefill substage has a row-specific tap. Completing it requires routing
-selected-row buffers through the prefill attention, projection, and MoE stages and
-reading each only after its producing command completes. GGUF stage capture keeps its
-separate opt-in format and is not converted to this manifest. No real model was run
-for this generic capture implementation.
+layer writes `mlp_out` and `moe_acts` after its routed command completes. Chunked
+prefill writes the canonical decode names for each selected row at its actual
+position: `embed` and every layer's `entry` are independent of the detail limit;
+attention, hidden, MLP, and PLE stages use the inclusive detail limit. Mutable stages
+are copied into staging within their producing command buffer, and captures are read
+only after that command or the MoE tail completes. Existing whole-chunk debug records
+are unchanged. GGUF stage capture keeps its separate opt-in format and is not converted
+to this manifest. No real model was run for this generic capture implementation.
