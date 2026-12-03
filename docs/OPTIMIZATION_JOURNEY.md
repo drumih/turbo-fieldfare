@@ -123,7 +123,9 @@ Past routing decisions identified weights worth keeping. Copying those
 decisions could not identify the next layer's weights early enough.
 
 A later [router-based predictor](experiments/summaries/03-expert-cache-prediction-and-layout.md#cache-10)
-helped the tested M2 but slowed the tested M5 Pro. It remains opt-in, off by default.
+helped the tested M2 but slowed the tested M5 Pro. A correction to the router,
+fitted offline, and a second read per layer made it faster on the tested 8 and
+16 GB Macs. It remains opt-in, off by default.
 
 The always-resident shared MLP offered a safer way to hide read time. The GPU
 can execute it while the CPU fills routed-expert misses. In a later paired

@@ -425,7 +425,7 @@ struct InspectorView: View {
                 .help("How many predicted experts to read ahead per layer. Each read uses a 3.4 MB buffer. Reload the model to apply changes.")
             }
             .disabled(!model.runtimeOptions.expertPrefetchEnabled)
-            Text("For Macs with 8 to 16 GB of memory, where it measured faster. On a 24 GB M5 Pro it was slower.")
+            Text("Expert prefetch can speed up generation on devices with less RAM, but may slow it down on devices with more RAM.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             LabeledContent("RDADVISE") {
