@@ -3,11 +3,11 @@ import Foundation
 import ImageIO
 
 /// Renders PDF pages to images so the vision tower can read them. There is no
-/// native PDF tensor path: a page becomes a high-resolution image (default 4K
-/// on the longest edge), which is exactly how a scanned page or a chart reaches
-/// the model.
+/// native PDF tensor path: a page becomes a PNG image (default 512 px on the
+/// longest edge so CPU Accelerate vision encoding finishes in tens of seconds
+/// rather than minutes).
 package enum PDFPageRenderer {
-    package static let defaultMaxEdge = 3_840
+    package static let defaultMaxEdge = 512
     package static let defaultMaximumPages = 32
 
     package enum Failure: Error, CustomStringConvertible {

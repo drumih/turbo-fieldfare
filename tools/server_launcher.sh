@@ -1097,7 +1097,7 @@ case "$(basename "$MODEL_DIR")" in
     default_context_label="128K"
     native_max_context=1048576
     ;;
-  inkling-2-mini_NVFP4)
+  inkling-2-mini_NVFP4|qwen4-35b-a3b_4E16R)
     native_max_context=1048576
     ;;
 esac

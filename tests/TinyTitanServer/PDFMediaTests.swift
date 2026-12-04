@@ -34,7 +34,7 @@ struct PDFMediaTests {
         for page in pages {
             let source = try #require(CGImageSourceCreateWithData(page as CFData, nil))
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
-            #expect(max(image.width, image.height) == 3_840)
+            #expect(max(image.width, image.height) == 512)
         }
     }
 

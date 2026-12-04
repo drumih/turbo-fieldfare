@@ -75,6 +75,12 @@ public struct ParameterSupport: Sendable {
     /// `--ram-budget` / `--expert-cache-slots`: routed experts streamed into
     /// a slot cache sized by the budget.
     public var expertStreaming: Support<Bool>
+    /// Image input (`image_url` / Anthropic `image` / Responses `input_image`).
+    public var imageInput: Support<Bool>
+    /// Video input (`video_url` / temporal-patch vision).
+    public var videoInput: Support<Bool>
+    /// PDF document input (rendered to page images and injected as images).
+    public var pdfInput: Support<Bool>
 
     public init(
         kvCachePrecision: Support<KVCachePrecision> = .supported,
@@ -82,7 +88,10 @@ public struct ParameterSupport: Sendable {
         hostKVWindow: Support<Int> = .supported,
         concurrentSequences: Support<Int> = .supported,
         multiTokenPrediction: Support<Bool> = .supported,
-        expertStreaming: Support<Bool> = .supported
+        expertStreaming: Support<Bool> = .supported,
+        imageInput: Support<Bool> = .refused(reason: "text-only plugin"),
+        videoInput: Support<Bool> = .refused(reason: "text-only plugin"),
+        pdfInput: Support<Bool> = .refused(reason: "text-only plugin")
     ) {
         self.kvCachePrecision = kvCachePrecision
         self.ropeScaling = ropeScaling
@@ -90,5 +99,8 @@ public struct ParameterSupport: Sendable {
         self.concurrentSequences = concurrentSequences
         self.multiTokenPrediction = multiTokenPrediction
         self.expertStreaming = expertStreaming
+        self.imageInput = imageInput
+        self.videoInput = videoInput
+        self.pdfInput = pdfInput
     }
 }

@@ -10,7 +10,7 @@
 # through TinyTitanRepack's own streaming path. No raw checkpoint is served.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 # Same override as the launcher: a checkout builds into `.build/release`, an
 # install from the release tarball keeps its binaries in `~/.tinytitan/bin`.
 BIN="${TINYTITAN_BIN_DIR:-$ROOT/.build/release}/TinyTitanRepack"

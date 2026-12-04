@@ -155,7 +155,7 @@ class StagingPathTests(unittest.TestCase):
         cls.script = SCRIPT.read_text()
 
     def test_the_root_is_derived_absolutely_from_the_script_path(self) -> None:
-        self.assertIn('ROOT="$(cd "$(dirname "$0")/.." && pwd)"', self.script)
+        self.assertIn('ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"', self.script)
 
     def test_the_work_root_defaults_under_the_install_root(self) -> None:
         self.assertIn('WORK="${TINYTITAN_WORK_DIR:-$ROOT/.build}"', self.script)

@@ -37,7 +37,10 @@ public enum Inkling2NVFP4Plugin: EnginePlugin {
                 reason: "bundled DSpark MTP head is opt-in via TINYTITAN_INKLING_MTP=on; off by "
                     + "default because 8-token verify measured 3.404 vs 8.047 tok/s (0.423x) "
                     + "under SSD expert streaming (TT-129)"),
-            expertStreaming: .supported)
+            expertStreaming: .supported,
+            imageInput: .supported,
+            videoInput: .refused(reason: "Inkling 2 has no video chat protocol"),
+            pdfInput: .supported)
     }
 
     public static func reasoningControl(for install: InstallProbe) -> ReasoningControl? {

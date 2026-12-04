@@ -51,7 +51,10 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
     public static func parameters(for install: InstallProbe) -> ParameterSupport {
         ParameterSupport(
             multiTokenPrediction: .refused(
-                reason: "the Qwen 4 35B route does not enable MTP"))
+                reason: "the Qwen 4 35B route does not enable MTP"),
+            imageInput: .supported,
+            videoInput: .supported,
+            pdfInput: .supported)
     }
 
     public static func reasoningControl(for install: InstallProbe) -> ReasoningControl? {
@@ -125,9 +128,11 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
             encodeImage: { directory, data in
                 try Qwen4VisionEncoder.encode(image: data, install: directory)
             },
+            imagePadToken: "<|image_pad|>",
             encodeVideo: { directory, data in
                 try await Qwen4VideoEncoder.encode(video: data, install: directory)
-            })
+            },
+            videoPadToken: "<|video_pad|>")
     }
 
     static func runnerRuntime(from configuration: Any?) throws -> RuntimeConfiguration {

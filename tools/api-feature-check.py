@@ -19,8 +19,12 @@ Usage:
 """
 
 import argparse
+import base64
 import json
+import pathlib
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -33,9 +37,25 @@ parser.add_argument(
     action="store_true",
     help="add the image-input row (run it for a route whose install has the vision sidecar)",
 )
+parser.add_argument(
+    "--video",
+    action="store_true",
+    help="add the video-input row (run it for a route whose plugin supports video)",
+)
+parser.add_argument(
+    "--video-file",
+    default=".build/qwen4-video-oracle/red.mp4",
+    help="path to a solid-red MP4 clip for --video (generated via ffmpeg if absent)",
+)
+parser.add_argument(
+    "--pdf",
+    action="store_true",
+    help="add the PDF-input row (run it for a route whose plugin supports PDF)",
+)
 options = parser.parse_args()
 ROOT = f"http://127.0.0.1:{options.port}"
-with urllib.request.urlopen(ROOT + "/v1/models", timeout=30) as listing:
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+with OPENER.open(ROOT + "/v1/models", timeout=30) as listing:
     MODEL = options.model or json.load(listing)["data"][0]["id"]
 TOOLS = [
     {
@@ -61,7 +81,7 @@ def request(path, body, stream=False):
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
     )
-    with urllib.request.urlopen(req, timeout=900) as resp:
+    with OPENER.open(req, timeout=900) as resp:
         if not stream:
             return json.loads(resp.read())
         events = []
@@ -134,6 +154,83 @@ def image():
                             "type": "image_url",
                             "image_url": {"url": "data:image/png;base64," + RED_IMAGE},
                         },
+                    ],
+                }
+            ],
+        },
+    )
+    text = data["choices"][0]["message"]["content"] or ""
+    return "red" in text.lower(), repr(text[:80])
+
+
+def _red_pdf_b64():
+    # Minimal 1-page solid-red 200x200 PDF generated via CoreGraphics so
+    # PDFKit/CoreGraphics always accepts it without hand-crafted xref drift.
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+        pdf_path = pathlib.Path(tmp.name)
+    try:
+        swift_code = (
+            "import CoreGraphics\nimport Foundation\n"
+            "let out = NSMutableData()\n"
+            "let c = CGDataConsumer(data: out as CFMutableData)!\n"
+            "var box = CGRect(x: 0, y: 0, width: 200, height: 200)\n"
+            "let ctx = CGContext(consumer: c, mediaBox: &box, nil)!\n"
+            "ctx.beginPDFPage(nil)\n"
+            "ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))\n"
+            "ctx.fill(box)\n"
+            "ctx.endPDFPage()\n"
+            "ctx.closePDF()\n"
+            f'try! (out as Data).write(to: URL(fileURLWithPath: "{pdf_path}"))\n'
+        )
+        subprocess.run(["swift", "-e", swift_code], check=True)
+        return base64.b64encode(pdf_path.read_bytes()).decode()
+    finally:
+        pdf_path.unlink(missing_ok=True)
+
+
+def pdf_input():
+    encoded = _red_pdf_b64()
+    data = request(
+        chat,
+        {
+            **base,
+            "max_tokens": 40,
+            "reasoning_effort": "off",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "file", "file_data": "data:application/pdf;base64," + encoded},
+                        {"type": "text", "text": "What colour is this PDF page? One word."},
+                    ],
+                }
+            ],
+        },
+    )
+    text = data["choices"][0]["message"]["content"] or ""
+    return "red" in text.lower(), repr(text[:80])
+
+
+def video_input():
+    clip = pathlib.Path(options.video_file)
+    if not clip.exists():
+        raise FileNotFoundError(f"video clip not found: {clip}")
+    encoded = base64.b64encode(clip.read_bytes()).decode()
+    data = request(
+        chat,
+        {
+            **base,
+            "max_tokens": 40,
+            "reasoning_effort": "off",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": "data:video/mp4;base64," + encoded},
+                        },
+                        {"type": "text", "text": "What colour is this video? One word."},
                     ],
                 }
             ],
@@ -362,18 +459,23 @@ def responses_tools():
     return bool(calls) and calls[0]["name"] == "get_weather", json.dumps(calls)[:160]
 
 
-for name, fn in [
-    ("plain", plain),
-    ("streaming", streaming),
-    ("tool call", tool_call),
-    ("streaming tool call", streaming_tool_call),
-    ("tool result follow-up", follow_up),
-    ("stop string", stop_string),
-    ("strict JSON schema", json_schema),
-    ("thinking", thinking),
-    ("Anthropic messages + tools (stream)", anthropic_tools),
-    ("Responses + tools", responses_tools),
-] + ([("image input", image)] if options.media else []):
+for name, fn in (
+    [
+        ("plain", plain),
+        ("streaming", streaming),
+        ("tool call", tool_call),
+        ("streaming tool call", streaming_tool_call),
+        ("tool result follow-up", follow_up),
+        ("stop string", stop_string),
+        ("strict JSON schema", json_schema),
+        ("thinking", thinking),
+        ("Anthropic messages + tools (stream)", anthropic_tools),
+        ("Responses + tools", responses_tools),
+    ]
+    + ([("image input", image)] if options.media else [])
+    + ([("video input", video_input)] if options.video else [])
+    + ([("PDF input", pdf_input)] if options.pdf else [])
+):
     check(name, fn)
 passed = sum(ok for _, ok in results)
 print(f"SUMMARY {MODEL}: {passed}/{len(results)} passed")

@@ -33,7 +33,10 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
         ParameterSupport(
             multiTokenPrediction: .refused(
                 reason: "the Ornith 4-bit engine has no MTP draft path; the 6.x engine's "
-                    + "was not carried into the variant"))
+                    + "was not carried into the variant"),
+            imageInput: .supported,
+            videoInput: .supported,
+            pdfInput: .supported)
     }
 
     public static func reasoningControl(for install: InstallProbe) -> ReasoningControl? {
@@ -107,9 +110,11 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
             encodeImage: { directory, data in
                 try OrnithVisionEncoder.encode(image: data, install: directory)
             },
+            imagePadToken: "<|image_pad|>",
             encodeVideo: { directory, data in
                 try await OrnithVideoEncoder.encode(video: data, install: directory)
-            })
+            },
+            videoPadToken: "<|video_pad|>")
     }
 
     static func runnerRuntime(from configuration: Any?) throws -> RuntimeConfiguration {

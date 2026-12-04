@@ -32,7 +32,10 @@ public enum Inkling2GGUFQ4Plugin: EnginePlugin {
             concurrentSequences: .supported,
             multiTokenPrediction: .refused(
                 reason: "the Q4 install has no MTP head (the NVFP4 install's is TT-129)"),
-            expertStreaming: .supported)
+            expertStreaming: .supported,
+            imageInput: .supported,
+            videoInput: .refused(reason: "Inkling 2 has no video chat protocol"),
+            pdfInput: .supported)
     }
 
     public static func reasoningControl(for install: InstallProbe) -> ReasoningControl? {

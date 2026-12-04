@@ -61,8 +61,9 @@ public struct ProtocolVersion: Sendable, Hashable, Comparable, CustomStringConve
         self.minor = minor
     }
 
-    /// TPP/1.1, the version this host implements (adds `chatDialect(for:)`).
-    public static let current = ProtocolVersion(major: 1, minor: 1)
+    /// TPP/1.2, the version this host implements (adds `chatDialect(for:)` and
+    /// multimodal `imageInput`/`videoInput`/`pdfInput` capability declarations).
+    public static let current = ProtocolVersion(major: 1, minor: 2)
 
     public var description: String { "\(major).\(minor)" }
 

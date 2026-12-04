@@ -200,9 +200,12 @@ sources/TinyTitanPluginAPI/ParameterSupport.swift:struct:ParameterSupport
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:concurrentSequences
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:expertStreaming
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:hostKVWindow
+sources/TinyTitanPluginAPI/ParameterSupport.swift:var:imageInput
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:kvCachePrecision
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:multiTokenPrediction
+sources/TinyTitanPluginAPI/ParameterSupport.swift:var:pdfInput
 sources/TinyTitanPluginAPI/ParameterSupport.swift:var:ropeScaling
+sources/TinyTitanPluginAPI/ParameterSupport.swift:var:videoInput
 sources/TinyTitanPluginAPI/PluginRegistry.swift:class:PluginRegistry
 sources/TinyTitanPluginAPI/PluginRegistry.swift:enum:PluginRegistryError
 sources/TinyTitanPluginAPI/PluginRegistry.swift:func:engineFactory

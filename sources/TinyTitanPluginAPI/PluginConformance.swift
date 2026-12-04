@@ -95,6 +95,9 @@ package enum PluginConformance {
             params.concurrentSequences, flag: "--max-concurrent-sequences", into: &findings)
         checkSupport(params.multiTokenPrediction, flag: "--mtp-model", into: &findings)
         checkSupport(params.expertStreaming, flag: "--ram-budget", into: &findings)
+        checkSupport(params.imageInput, flag: "image-input", into: &findings)
+        checkSupport(params.videoInput, flag: "video-input", into: &findings)
+        checkSupport(params.pdfInput, flag: "pdf-input", into: &findings)
 
         // Mandatory engine parameters (TPP/1.1): every production LLM plugin
         // must honour --kv-bits (4, 8, 16) and --max-concurrent-sequences.
@@ -116,7 +119,34 @@ package enum PluginConformance {
             }
         }
 
-        _ = plugin.engineFactory(host: .standard)
+        let factory = plugin.engineFactory(host: .standard)
+
+        // Multimodal media contract (TPP/1.2): declared image/video/PDF support
+        // must match the factory's actual encoder and pad-token hooks.
+        if params.pdfInput.accepts(true), !params.imageInput.accepts(true) {
+            findings.append(
+                PluginCheckFinding(
+                    check: "media-contract",
+                    message: "pdfInput requires imageInput because PDF pages render to images"))
+        }
+        if params.imageInput.accepts(true),
+            factory.encodeImage == nil || factory.imagePadToken == nil
+        {
+            findings.append(
+                PluginCheckFinding(
+                    check: "media-contract",
+                    message: "imageInput declared supported, but EngineFactory lacks "
+                        + "encodeImage or imagePadToken"))
+        }
+        if params.videoInput.accepts(true),
+            factory.encodeVideo == nil || factory.videoPadToken == nil
+        {
+            findings.append(
+                PluginCheckFinding(
+                    check: "media-contract",
+                    message: "videoInput declared supported, but EngineFactory lacks "
+                        + "encodeVideo or videoPadToken"))
+        }
 
         return PluginCheckReport(
             pluginID: plugin.pluginID,
