@@ -1038,23 +1038,45 @@ def prefetch_shards(
 
 def fetch_tokenizer(out: Path, logger: ChecksumLogger | None = None, name_prefix: str = "") -> None:
     for name, required in TOKENIZER_FILES:
-        result = subprocess.run(
-            ["curl", "-sfL", "--max-time", "300", *RETRY, f"{BASE}/{name}"],
-            capture_output=True,
-            check=False,
-        )
-        if result.returncode != 0 or not result.stdout:
+        # Fetch to a file, not stdout: curl's own retry loop on stdout appends
+        # the retried response to the partial one, which produced an invalid
+        # 20.3 MB tokenizer.json from a 12.8 MB file (Ornith install,
+        # 2026-12-04). A file target is truncated by each retry, and the JSON
+        # files are parsed before they are adopted.
+        target = out / name
+        partial = out / (name + ".partial")
+        data: bytes | None = None
+        for _ in range(3):
+            partial.unlink(missing_ok=True)
+            result = subprocess.run(
+                ["curl", "-sfL", "--max-time", "300", *RETRY, "-o", str(partial), f"{BASE}/{name}"],
+                capture_output=True,
+                check=False,
+            )
+            if result.returncode != 0 or not partial.exists():
+                continue
+            candidate = partial.read_bytes()
+            if not candidate:
+                continue
+            if name.endswith(".json"):
+                try:
+                    json.loads(candidate)
+                except json.JSONDecodeError:
+                    continue
+            data = candidate
+            break
+        partial.unlink(missing_ok=True)
+        if data is None:
             if required:
                 raise SystemExit(
-                    f"cannot fetch {name} from {REPO}; the snapshot would be rejected at repack"
+                    f"cannot fetch a valid {name} from {REPO}; the snapshot would be "
+                    "rejected at repack"
                 )
             continue
         if logger is not None:
-            logger.log_bytes(
-                "INPUT", result.stdout, f"{name_prefix}{name}" if name_prefix else name
-            )
-        (out / name).write_bytes(result.stdout)
-        print(f"  {name} ({len(result.stdout) / 1e6:.2f} MB)")
+            logger.log_bytes("INPUT", data, f"{name_prefix}{name}" if name_prefix else name)
+        target.write_bytes(data)
+        print(f"  {name} ({len(data) / 1e6:.2f} MB)")
 
 
 # --- conversion --------------------------------------------------------------
