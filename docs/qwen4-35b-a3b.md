@@ -125,11 +125,11 @@ The model supports image/video input upstream, but this runtime does not yet:
 
 Enabling it is a separate engine program, not a manifest switch: retain the
 vision tensors in the install, implement the 27-layer ViT (patch 16, temporal 2,
-spatial merge 2, out 2048) and its 2D RoPE, add image/video decode and
-preprocessing, expand the prompt's `<|image_pad|>` placeholders to the merged
-token count, inject the projected embeddings at those positions, and test
-image/video against the reference. TT-148 tracks the capability; it is not
-claimed by this route.
+spatial merge 2, out 2048) and its position interpolation, add image/video decode
+and preprocessing, expand the prompt's `<|image_pad|>` placeholders to the
+merged token count, inject the projected embeddings at those positions, and test
+image/video against the reference. `docs/plan-qwen4-vision.md` is the phased
+plan; TT-148 tracks the capability and this route does not claim it.
 
 ## Verification
 
