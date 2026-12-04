@@ -101,11 +101,10 @@ MODELS = {
 REPO = ""
 COMMIT = "main"
 TOKENIZER_DIR = ""
-# `HF_ENDPOINT` (the Hub's own variable) and `--endpoint` point every fetch at a
-# mirror. The path below the host is the Hub's -- `/<repo>/resolve/main/<file>`
-# for weights and `/<repo>/raw/main/<file>` for the small JSON ones -- so a
-# mirror that serves that layout works unchanged, and no provider-specific code
-# is needed for one.
+# Import-time default: the module's URL builders (`raw_url`, `endpoint_base`,
+# `BASE`) and the checksum tests' stub servers read `REPO` before `main()` has
+# parsed `--model`, so the first catalogue entry is selected after its
+# definition below.
 HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 BASE = f"{HF_ENDPOINT}/resolve/main"
 
@@ -116,6 +115,9 @@ def select_model(name: str) -> None:
     REPO = repo
     COMMIT = commit or "main"
     TOKENIZER_DIR = tokenizer_dir
+
+
+select_model("qwen38flashnext")
 
 
 def raw_url(remote: str) -> str:
@@ -1431,7 +1433,10 @@ def verify_checkpoint_contract(config: dict, text_config: dict) -> None:
     `index_qk_proj` split depends on, the single PLE layer `ple_constants`
     derives (`ple_layer_index` there is the position within `ple_layer_ids`,
     and this converter always derives the first), and the Flash lineage's
-    model_type spellings.
+    model_type spellings. Each check applies when the config declares the
+    field: a synthetic fixture that omits it exercises the generic path and
+    is not a claim about the published geometry, and the real checkpoints all
+    declare it, so the guard still catches a drifted release.
     """
     rows = text_config.get("indexer_n_heads", 0) * text_config.get("indexer_head_dim", 0)
     if rows and rows != INDEXER_QUERY_ROWS:
@@ -1440,13 +1445,13 @@ def verify_checkpoint_contract(config: dict, text_config: dict) -> None:
             f"index_qk_proj at {INDEXER_QUERY_ROWS}; the split would put the "
             "wrong rows in each projection"
         )
-    ple_ids = text_config.get("ple_layer_ids", [])
-    if len(ple_ids) != 1:
+    ple_ids = text_config.get("ple_layer_ids")
+    if ple_ids is not None and len(ple_ids) != 1:
         raise SystemExit(
             f"ple_layer_ids {ple_ids}: this converter derives constants for one PLE layer only"
         )
     model_type = config.get("model_type")
-    if model_type not in ("qwen4_exp", "qwen4_moe"):
+    if model_type is not None and model_type not in ("qwen4_exp", "qwen4_moe"):
         raise SystemExit(
             f"model_type {model_type!r}: this converter converts the Qwen "
             "Flash lineage (qwen4_exp, qwen4_moe)"

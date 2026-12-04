@@ -33,6 +33,28 @@
       ]
     },
     {
+      "modelID": "qwen4-35b-a3b",
+      "displayName": "Qwen 4 35B-A3B",
+      "family": "qwen4flash",
+      "source": {
+        "repo": "Qwen/Qwen4-35B-A3B",
+        "sha": "c06f0c19d9411aba77f8d5948f69ae825c7161cb"
+      },
+      "variants": [
+        {
+          "id": "qwen4-35b-a3b-4e8r",
+          "target": "Qwen4_35B",
+          "bits": 4,
+          "engine": "gpu",
+          "shipped": false,
+          "installedSizeBytes": null,
+          "sourceSizeBytes": null,
+          "qualification": null,
+          "recipeNote": "converted by tools/prepare_qwen38.py --bits 4 --rest-8bit (routed experts 4-bit, rest 8-bit, fp16 n-gram table); MTP refused (TT-149)"
+        }
+      ]
+    },
+    {
       "modelID": "inkling-2-mini",
       "displayName": "Inkling 2 Mini",
       "family": "inkling2",
