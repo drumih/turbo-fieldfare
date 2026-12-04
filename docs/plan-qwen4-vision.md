@@ -19,7 +19,7 @@ index:
 | Merge | 2×2 spatial merge, 4608 → 2048 merger (two layers, GELU) |
 | Approx. bytes | ~890 MB BF16 |
 | Image processor | `Qwen2VLImageProcessorFast`: resize longest edge to a multiple of 32, patch 16, temporal 2, merge 2, mean/std 0.5 |
-| Tokens | `<|vision_start|>`, `<|image_pad|>`, `<|video_pad|>`, `<|vision_end|>` already in the compat tokenizer |
+| Tokens | `<\|vision_start\|>`, `<\|image_pad\|>`, `<\|video_pad\|>`, `<\|vision_end\|>` already in the compat tokenizer |
 
 The text checkpoint and the tower are in the same 33 shards; the converter
 currently drops the tower and deletes each shard as it converts.

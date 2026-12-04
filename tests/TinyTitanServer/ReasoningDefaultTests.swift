@@ -92,4 +92,13 @@ struct ReasoningDefaultTests {
         #expect(reasoning.thinking == .on)
         #expect(reasoning.effort == .xhigh)
     }
+
+    @Test func theInstallDeclaresTheNativeMillionTokenWindow() throws {
+        let install = try Fixture.writeQwen4()
+        defer { try? FileManager.default.removeItem(at: install) }
+        let arguments = try ServerArguments.parse([
+            "--model", install.path, "--max-context", "1048576",
+        ])
+        #expect(arguments.maxContext == 1_048_576)
+    }
 }
