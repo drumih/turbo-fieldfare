@@ -93,7 +93,19 @@ package enum InklingChatTemplate {
         if isAssistant, let reasoning = message.reasoning, !reasoning.isEmpty {
             out += header + "<|content_thinking|>" + reasoning + "<|end_message|>"
         }
-        if let content = message.content {
+        if let parts = message.parts, !parts.isEmpty {
+            // Each content part is its own block, and the role header is
+            // repeated before each one — the bundled template's `rtok` is
+            // emitted inside the per-part loop.
+            for part in parts {
+                switch part {
+                case .text(let text):
+                    out += header + "<|content_text|>" + text + "<|end_message|>"
+                case .image:
+                    out += header + "<|content_image|><|unused_200054|><|end_message|>"
+                }
+            }
+        } else if let content = message.content {
             let carriesOther =
                 isAssistant && (!message.toolCalls.isEmpty || !(message.reasoning ?? "").isEmpty)
             if !content.isEmpty || !carriesOther {

@@ -66,6 +66,10 @@ public struct EngineFactory: Sendable {
     /// image's placeholder positions. Nil for a factory with no vision tower;
     /// the server refuses image content for such a model rather than guessing.
     public let encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)?
+    /// The tokenizer token repeated for one image's merged positions. Nil uses
+    /// the default `<|image_pad|>` marker; a family whose protocol names a
+    /// different image token supplies it here.
+    public let imagePadToken: String?
 
     public init(
         prepare: @escaping @Sendable (SessionBuildOptions) -> Void = { _ in },
@@ -119,7 +123,8 @@ public struct EngineFactory: Sendable {
         tokenizerFolder: (@Sendable (URL) throws -> URL)? = nil,
         tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)? = nil,
         visionIsAvailable: (@Sendable (URL) -> Bool)? = nil,
-        encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)? = nil
+        encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)? = nil,
+        imagePadToken: String? = nil
     ) {
         self.prepare = prepare
         self.makeContext = makeContext
@@ -143,5 +148,6 @@ public struct EngineFactory: Sendable {
         self.tokenizerSourceIsPresent = tokenizerSourceIsPresent
         self.visionIsAvailable = visionIsAvailable
         self.encodeImage = encodeImage
+        self.imagePadToken = imagePadToken
     }
 }

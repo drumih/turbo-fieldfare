@@ -353,6 +353,7 @@ extension ServerModelSession {
             scratches: scratches,
             prefillConfig: loadPlan.prefillConfiguration,
             encodeImage: mediaEncoder,
+            imagePadToken: factory.imagePadToken ?? "<|image_pad|>",
             expertCacheSlots: loadSlots,
             slots: effectiveSlots,
             // The runner's window, when its plan granted less than was asked

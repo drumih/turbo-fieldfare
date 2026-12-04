@@ -143,6 +143,13 @@ public enum Inkling2NVFP4Plugin: EnginePlugin {
             perSlotBytes: { _, _, loadPlan in
                 (loadPlan.engineConfiguration as? InklingQ4LoadPlan)?.perSlotBytes ?? 0
             },
-            tokenizerFolder: nil)
+            tokenizerFolder: nil,
+            visionIsAvailable: { directory in
+                Inkling2VisionEncoder.isAvailable(in: directory)
+            },
+            encodeImage: { directory, data in
+                try Inkling2VisionEncoder.encode(image: data, install: directory)
+            },
+            imagePadToken: "<|unused_200054|>")
     }
 }

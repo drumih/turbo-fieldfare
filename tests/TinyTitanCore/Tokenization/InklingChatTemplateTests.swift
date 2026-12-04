@@ -16,6 +16,22 @@ import Testing
             "required": .array([.string("city")]),
         ]))
 
+    @Test func imagePartsUseTheInklingImageBlock() {
+        let text = InklingChatTemplate.render(
+            messages: [
+                Message(
+                    role: .user, content: "look",
+                    parts: [.text("look"), .image])
+            ],
+            tools: [], effort: nil, openTextTurn: true)
+        #expect(
+            text
+                == "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+                + "<|message_user|><|content_text|>look<|end_message|>"
+                + "<|message_user|><|content_image|><|unused_200054|><|end_message|>"
+                + "<|message_model|><|content_text|>")
+    }
+
     @Test func plainTurnWithThinkingOffOpensATextMessage() {
         let text = InklingChatTemplate.render(
             messages: [

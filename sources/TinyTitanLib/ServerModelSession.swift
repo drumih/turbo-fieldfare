@@ -91,6 +91,8 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
     /// The install's vision encoder, bound to its directory. Nil when the
     /// plugin has no tower, in which case image content is refused by name.
     let encodeImage: (@Sendable (Data) throws -> EncodedMedia)?
+    /// The tokenizer token repeated for one image's merged positions.
+    let imagePadToken: String
     // Long prompts are prefilled chunk by chunk — small enough to keep expert
     // reads tight.
     package nonisolated let prefillChunkTokens: Int
@@ -181,6 +183,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         scratches: [RawCompletionScratch],
         prefillConfig: PrefillRuntimeConfig,
         encodeImage: (@Sendable (Data) throws -> EncodedMedia)? = nil,
+        imagePadToken: String = "<|image_pad|>",
         expertCacheSlots: Int,
         slots: Int,
         maxContext: Int,
@@ -211,6 +214,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         self.freeSlots = Array(0..<max(1, slots))
         self.prefillConfig = prefillConfig
         self.encodeImage = encodeImage
+        self.imagePadToken = imagePadToken
         self.prefillChunkTokens = prefillConfig.chunkTokens
         self.expertCacheSlots = expertCacheSlots
         self.maxContext = maxContext

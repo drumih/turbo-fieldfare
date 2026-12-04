@@ -226,9 +226,21 @@ public struct GFTokenizer: @unchecked Sendable {
         }
     }
 
+    /// One content block of a message, in wire order. The image case carries no
+    /// payload: the decoded bytes travel beside the message list, and the
+    /// renderer emits the dialect's own image marker for each one.
+    public enum ContentPart: Codable, Sendable, Equatable {
+        case text(String)
+        case image
+    }
+
     public struct Message: Codable, Sendable, Equatable {
         public let role: Role
         public let content: String?
+        /// The ordered content blocks, when the request had non-text parts.
+        /// Nil for a text-only message, which keeps every existing renderer
+        /// and cache entry byte-identical.
+        public let parts: [ContentPart]?
         public let toolCalls: [HistoricalToolCall]
         public let toolCallID: String?
         public let name: String?
@@ -240,6 +252,7 @@ public struct GFTokenizer: @unchecked Sendable {
         public init(role: Role, content: String, reasoning: String? = nil) {
             self.role = role
             self.content = content
+            self.parts = nil
             self.toolCalls = []
             self.toolCallID = nil
             self.name = nil
@@ -249,6 +262,7 @@ public struct GFTokenizer: @unchecked Sendable {
         public init(
             role: Role,
             content: String?,
+            parts: [ContentPart]? = nil,
             toolCalls: [HistoricalToolCall] = [],
             toolCallID: String? = nil,
             name: String? = nil,
@@ -256,10 +270,22 @@ public struct GFTokenizer: @unchecked Sendable {
         ) {
             self.role = role
             self.content = content
+            self.parts = parts
             self.toolCalls = toolCalls
             self.toolCallID = toolCallID
             self.name = name
             self.reasoning = reasoning
+        }
+
+        /// The text a marker-search or a cache key should see: the joined text
+        /// parts, or the plain content when there are no parts.
+        package var textContent: String? {
+            guard let parts, !parts.isEmpty else { return content }
+            let text = parts.compactMap { part -> String? in
+                if case .text(let value) = part { return value }
+                return nil
+            }.joined()
+            return text
         }
     }
 

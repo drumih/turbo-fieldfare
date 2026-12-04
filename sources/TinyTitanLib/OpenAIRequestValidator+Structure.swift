@@ -141,6 +141,7 @@ extension OpenAIRequestValidator {
         "<|message_system|>", "<|message_user|>", "<|message_assistant|>",
         "<|message_tool|>", "<|content_text|>", "<|end_message|>",
         "<|vision_start|>", "<|vision_end|>", "<|image_pad|>", "<|video_pad|>",
+        "<|content_image|>", "<|content_video|>", "<|unused_200054|>",
         "<tool_response>", "</tool_response>",
     ]
 
@@ -153,6 +154,7 @@ extension OpenAIRequestValidator {
 
     struct ExtractedContent {
         var content: String?
+        var parts: [GFTokenizer.ContentPart]
         var images: [Data]
         var videos: [Data]
     }
@@ -211,9 +213,12 @@ extension OpenAIRequestValidator {
                 "messages", "invalid_message")
         }
         guard let content = message.content else {
-            return ExtractedContent(content: nil, images: [], videos: [])
+            return ExtractedContent(content: nil, parts: [], images: [], videos: [])
         }
         var text = ""
+        var parts: [GFTokenizer.ContentPart] = []
+        let isPartsList: Bool
+        if case .parts = content { isPartsList = true } else { isPartsList = false }
         var images: [Data] = []
         let videos: [Data] = []  // video parts refuse above until TT-148 lands
         for part in content.partsValue() {
@@ -229,6 +234,7 @@ extension OpenAIRequestValidator {
                         "messages", "invalid_message")
                 }
                 text += value
+                if isPartsList { parts.append(.text(value)) }
             case "image_url", "input_image":
                 guard role != .system, role != .developer else {
                     throw invalid(
@@ -242,7 +248,7 @@ extension OpenAIRequestValidator {
                 }
                 images.append(
                     try decodeDataURL(url, kind: "image", mimes: imageDataMIMEs))
-                text += "<|vision_start|><|image_pad|><|vision_end|>"
+                if isPartsList { parts.append(.image) }
             case "video_url", "input_video":
                 throw ServerRequestError.unsupportedOperation(
                     "video content is not implemented (TT-148)")
@@ -252,7 +258,7 @@ extension OpenAIRequestValidator {
                     "messages", "invalid_message")
             }
         }
-        return ExtractedContent(content: text, images: images, videos: videos)
+        return ExtractedContent(content: text, parts: parts, images: images, videos: videos)
     }
 
     /// A historical assistant turn's `reasoning_content` is model output the
@@ -335,6 +341,7 @@ extension OpenAIRequestValidator {
             }
             let extracted = try Self.checkedParts(message, role: role)
             let content = extracted.content
+            let parts = extracted.parts
             images.append(contentsOf: extracted.images)
             videos.append(contentsOf: extracted.videos)
             try Self.validateReasoningContent(message, role: role)
@@ -386,7 +393,7 @@ extension OpenAIRequestValidator {
                         "tool result content is required",
                         "messages", "invalid_tool_result")
                 }
-            } else if content == nil && calls.isEmpty {
+            } else if content == nil && parts.isEmpty && calls.isEmpty {
                 throw invalid(
                     "message content is required",
                     "messages", "invalid_message")
@@ -395,6 +402,7 @@ extension OpenAIRequestValidator {
                 GFTokenizer.Message(
                     role: role,
                     content: content,
+                    parts: parts.isEmpty ? nil : parts,
                     toolCalls: calls,
                     toolCallID: message.toolCallID,
                     name: message.name,

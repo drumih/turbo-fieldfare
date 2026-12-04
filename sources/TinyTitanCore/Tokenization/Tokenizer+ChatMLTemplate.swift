@@ -15,6 +15,19 @@ extension GFTokenizer {
         return try chatMLChatTemplate(messages)
     }
 
+    /// The message's content with each image part replaced by the Qwen vision
+    /// marker, concatenated in wire order as the bundled template's
+    /// `render_content` joins them.
+    private static func renderedContent(_ message: Message) -> String? {
+        guard let parts = message.parts, !parts.isEmpty else { return message.content }
+        return parts.map { part in
+            switch part {
+            case .text(let text): return text
+            case .image: return "<|vision_start|><|image_pad|><|vision_end|>"
+            }
+        }.joined()
+    }
+
     private func chatMLChatTemplate(_ messages: [Message]) throws -> String {
         var s = ""
         // Effort-aware templates open the conversation with the derived
@@ -37,7 +50,7 @@ extension GFTokenizer {
         var lastQueryIndex = messages.count - 1
         for index in stride(from: messages.count - 1, through: 0, by: -1)
         where messages[index].role == .user {
-            let trimmed = (messages[index].content ?? "")
+            let trimmed = (messages[index].textContent ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.hasPrefix("<tool_response>"), trimmed.hasSuffix("</tool_response>") {
                 continue
@@ -46,8 +59,8 @@ extension GFTokenizer {
             break
         }
         for (index, message) in messages.enumerated() {
-            guard let rawContent = message.content else {
-                throw GFTokenizerError.invalidChatTemplate("text-only messages require content")
+            guard let rawContent = Self.renderedContent(message) else {
+                throw GFTokenizerError.invalidChatTemplate("messages require content")
             }
             // The bundled Jinja template trims every message's rendered
             // content (`render_content(...)|trim`); the manual renderer

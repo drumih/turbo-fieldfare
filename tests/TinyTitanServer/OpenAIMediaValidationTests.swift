@@ -26,9 +26,9 @@ struct OpenAIMediaValidationTests {
             """)
         #expect(validated.images.count == 1)
         #expect(validated.images[0].count > 0)
-        let content = try #require(validated.messages.first?.content)
-        #expect(content.contains("what is this?"))
-        #expect(content.contains("<|vision_start|><|image_pad|><|vision_end|>"))
+        let message = try #require(validated.messages.first)
+        #expect(message.textContent == "what is this? ")
+        #expect(message.parts == [.text("what is this? "), .image])
     }
 
     @Test func twoImagesKeepTheirOrder() throws {
@@ -41,11 +41,8 @@ struct OpenAIMediaValidationTests {
             ]}]}
             """)
         #expect(validated.images.count == 2)
-        let content = try #require(validated.messages.first?.content)
-        #expect(
-            content
-                == "<|vision_start|><|image_pad|><|vision_end|> and <|vision_start|><|image_pad|><|vision_end|>"
-        )
+        let message = try #require(validated.messages.first)
+        #expect(message.parts == [.image, .text(" and "), .image])
     }
 
     @Test func aRemoteImageURLIsNotFetched() throws {
@@ -98,5 +95,6 @@ struct OpenAIMediaValidationTests {
             #"{"model":"m","messages":[{"role":"user","content":"plain"}]}"#)
         #expect(validated.images.isEmpty)
         #expect(validated.videos.isEmpty)
+        #expect(validated.messages.first?.parts == nil)
     }
 }

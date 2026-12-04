@@ -21,9 +21,9 @@ struct MediaSurfaceMapperTests {
         let chat = try AnthropicMapper.chatRequest(request)
         let validated = try OpenAIRequestValidator.validate(chat, modelID: "m")
         #expect(validated.images.count == 1)
-        let content = try #require(validated.messages.first?.content)
-        #expect(content.hasPrefix("what is this?"))
-        #expect(content.contains("<|vision_start|><|image_pad|><|vision_end|>"))
+        let message = try #require(validated.messages.first)
+        #expect(message.textContent == "what is this?")
+        #expect(message.parts == [.text("what is this?"), .image])
     }
 
     @Test func aResponsesInputImageBecomesAChatImagePart() throws {
@@ -38,8 +38,9 @@ struct MediaSurfaceMapperTests {
         let chat = try ResponsesAPIMapper.chatRequest(request)
         let validated = try OpenAIRequestValidator.validate(chat, modelID: "m")
         #expect(validated.images.count == 1)
-        let content = try #require(validated.messages.first?.content)
-        #expect(content == "describe<|vision_start|><|image_pad|><|vision_end|>")
+        let message = try #require(validated.messages.first)
+        #expect(message.textContent == "describe")
+        #expect(message.parts == [.text("describe"), .image])
     }
 
     @Test func anAnthropicURLImageIsRefusedByTheValidator() throws {

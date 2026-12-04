@@ -19,9 +19,9 @@ extension ServerModelSession {
             throw ServerRequestError.unsupportedOperation(
                 "the served model has no vision encoder (TT-148)")
         }
-        guard let padID = tokenizer.tokenizer.convertTokenToId("<|image_pad|>") else {
+        guard let padID = tokenizer.tokenizer.convertTokenToId(imagePadToken) else {
             throw ServerRequestError.invalid(
-                message: "the tokenizer has no <|image_pad|> token",
+                message: "the tokenizer has no \(imagePadToken) token",
                 param: "messages", code: "invalid_media")
         }
         let encoded = try images.map { try encodeImage($0) }

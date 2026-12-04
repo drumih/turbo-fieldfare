@@ -138,7 +138,14 @@ public enum Inkling2GGUFQ4Plugin: EnginePlugin {
             perSlotBytes: { _, _, loadPlan in
                 (loadPlan.engineConfiguration as? InklingQ4LoadPlan)?.perSlotBytes ?? 0
             },
-            tokenizerFolder: { directory in try tokenizerFolder(directory, host: host) })
+            tokenizerFolder: { directory in try tokenizerFolder(directory, host: host) },
+            visionIsAvailable: { directory in
+                Inkling2VisionEncoder.isAvailable(in: directory)
+            },
+            encodeImage: { directory, data in
+                try Inkling2VisionEncoder.encode(image: data, install: directory)
+            },
+            imagePadToken: "<|unused_200054|>")
     }
 
     /// The install's tokenizer as a folder the session can load: exported once
