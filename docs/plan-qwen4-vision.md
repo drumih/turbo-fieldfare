@@ -50,6 +50,36 @@ currently drops the tower and deletes each shard as it converts.
    column), and token budgeting; the `preprocessor_config.json` `longest_edge`
    is conservative for text/image and must be overridden for hour-scale video.
 
+
+## All three shipped vision models
+
+The same phase-1 extractor works for each checkpoint. Their towers are close
+enough for one configurable ViT/projector design, not three engines:
+
+| Model | Tower | Hidden / heads | Patch / merge | Position | Projector |
+| --- | --- | --- | --- | --- | --- |
+| Ornith 1.5 35B-A3B | 27 blocks | 1152 / 16 | 16 / 2 (temporal 2) | learned 48×48 (2304) | 4608 → 2048 |
+| Qwen 4 35B-A3B | 27 blocks | 1152 / 16 | 16 / 2 (temporal 2) | learned 48×48 (2304) | 4608 → 2048 |
+| Inkling 2 Mini | 23 blocks | 1024 / 16 | 20 / 2 (temporal 2) | learned 32×32 (1024) | 4096 → 2304 |
+
+Ornith and Qwen 4 differ in tensor names and the text family, not in the tower
+geometry. Inkling differs in depth, width, patch and projector. A generic
+`VisionTower` (LayerNorm → QKV → full attention → MLP → merger/projector) with a
+per-install geometry record can therefore serve all three; the plugin supplies
+the geometry and the text-hidden width, and the text runner injects the merged
+embeddings. The extractor is:
+
+```bash
+python3 tools/extract_qwen4_vision.py --repo <org/repo> --revision <sha> \
+    --output models/<install>/vision
+```
+
+The API/plugin capability is the second unblocking step: `OpenAIMessageContent`
+must carry image/video parts, the plugin must declare the tower it owns, and the
+host must route media only to a model whose vision encoder is installed. Until
+that forward exists the server keeps its precise 501; it is no longer a blanket
+policy refusal once the capability is declared.
+
 ## Phased work
 
 1. **Weights and install.** Add a converter/repack mode that keeps `model.visual.*`
