@@ -40,8 +40,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "install_models.sh"
 
-# Three 4-bit rows and no 8-bit row: the shipped matrix.
-WIDTHS = {"4": 3}
+# Four 4-bit rows and no 8-bit row: the shipped matrix.
+WIDTHS = {"4": 4}
 ROWS = re.compile(r'^\s*"([a-z0-9-]+)\|[^|]*\|([48])\|', re.M).findall(SCRIPT.read_text())
 CATALOGUE_WIDTHS = {name: width for name, width in ROWS}
 

@@ -75,7 +75,15 @@ public func run(
             stderr.write(Data((line + "\n").utf8))
         }
         let modelURL = URL(fileURLWithPath: args.model)
-        let thinkingMode: ThinkingMode = args.thinkingMode == .on ? .on : .off
+        let factory = try EngineFactories.routingFactory(directoryURL: modelURL)
+        let metadata = try? factory.metadata(modelURL)
+        // The model's card may declare thinking as its default (Qwen 4). An
+        // explicit --thinking/--reasoning-effort always wins; a model that
+        // declares no default keeps the CLI's historical off.
+        let thinkingMode: ThinkingMode = {
+            if args.thinkingExplicit { return args.thinkingMode == .on ? .on : .off }
+            return metadata?.sampling.thinking?.enabledByDefault == true ? .on : .off
+        }()
         let reasoningEffort = args.reasoningEffort.flatMap {
             ReasoningEffort(rawValue: $0.rawValue)
         }
@@ -83,9 +91,8 @@ public func run(
         // exists: which head the load may use depends on whether this plan is
         // pure greedy. Anything the caller named on the command line wins;
         // this only fills what they left alone.
-        let declared = try SamplingDefaults.forInstall(
-            at: modelURL, thinkingMode: thinkingMode,
-            factory: EngineFactories.routingFactory(directoryURL: modelURL))
+        let declared = SamplingDefaults.forInstall(
+            at: modelURL, thinkingMode: thinkingMode, factory: factory)
         let options = GenerationOptions(
             maxTokens: min(args.maxNew, args.maxContext),
             temperature: args.temperatureWasSet
@@ -137,7 +144,7 @@ public func run(
         }
         let engine = try await Engine(
             directory: modelURL, device: device,
-            factory: try EngineFactories.routingFactory(directoryURL: modelURL),
+            factory: factory,
             configuration: configuration)
         // The one request would arrive before any layer is warm and stop the
         // warm-up at once, so the CLI lets it finish (it logs its own line;

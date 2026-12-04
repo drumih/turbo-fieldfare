@@ -38,6 +38,10 @@ public struct Args: Equatable, Sendable {
     public var quiet: Bool
     public var concise: Bool
     public var thinkingMode: ModelThinkingMode
+    /// Whether `--thinking` or `--reasoning-effort` was typed. A model whose
+    /// card declares thinking as its default (Qwen 4) uses it only when this
+    /// is false.
+    public var thinkingExplicit: Bool
     public var reasoningEffort: ModelReasoningEffort?
     /// Routed-expert slots, or nil to derive from the family's measured
     /// tuning and the payload's expert stride. A flat default cannot be
@@ -82,6 +86,7 @@ public struct Args: Equatable, Sendable {
         quiet: Bool = false,
         concise: Bool = false,
         thinkingMode: ModelThinkingMode = .off,
+        thinkingExplicit: Bool = false,
         reasoningEffort: ModelReasoningEffort? = nil,
         expertCacheSlots: Int? = nil,
         ramBudgetBytes: Int? = nil,
@@ -123,6 +128,7 @@ public struct Args: Equatable, Sendable {
         self.quiet = quiet
         self.concise = concise
         self.thinkingMode = thinkingMode
+        self.thinkingExplicit = thinkingExplicit
         self.reasoningEffort = reasoningEffort
     }
 }
@@ -180,6 +186,7 @@ extension Args {
         var quiet = false
         var concise = false
         var thinkingMode: ModelThinkingMode = .off
+        var thinkingExplicit = false
         var reasoningEffort: ModelReasoningEffort?
         var expertCacheSlots: Int?
         var ramBudgetBytes: Int?
@@ -208,12 +215,14 @@ extension Args {
                     throw ArgsError.invalidValue(flag: flag, value: value)
                 }
                 thinkingMode = parsed
+                thinkingExplicit = true
             case "--reasoning-effort":
                 let value = try takeValue(argv, &index, flag: flag)
                 guard let parsed = ModelReasoningEffort(rawValue: value) else {
                     throw ArgsError.invalidValue(flag: flag, value: value)
                 }
                 reasoningEffort = parsed
+                thinkingExplicit = true
             case "--model":
                 model = try takeValue(argv, &index, flag: flag)
             case "--prompt":
@@ -375,6 +384,12 @@ extension Args {
             guard RuntimeLimits.supportedYaRNContextTokens.contains(maxContext) else {
                 throw ArgsError.invalidValue(flag: "--max-context", value: String(maxContext))
             }
+            guard maxContext > RuntimeLimits.nativeContextCeiling(forModelDirectory: model) else {
+                throw ArgsError.invalidValue(
+                    flag: "--rope-scaling",
+                    value: "yarn requires a context beyond the model's native window; "
+                        + "use none for a native context")
+            }
         } else if maxContext > RuntimeLimits.nativeContextCeiling(forModelDirectory: model) {
             throw ArgsError.invalidValue(flag: "--max-context", value: String(maxContext))
         }
@@ -445,6 +460,7 @@ extension Args {
             quiet: quiet,
             concise: concise,
             thinkingMode: thinkingMode,
+            thinkingExplicit: thinkingExplicit,
             reasoningEffort: reasoningEffort,
             expertCacheSlots: expertCacheSlots,
             ramBudgetBytes: ramBudgetBytes,

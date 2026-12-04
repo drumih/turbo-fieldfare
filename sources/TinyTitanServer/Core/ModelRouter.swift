@@ -145,7 +145,27 @@ extension ServerArguments {
     public func singleModelReasoning(
         directory: URL
     ) throws -> (thinking: ModelThinkingMode, effort: ModelReasoningEffort?) {
-        guard let reasoningLevel else { return (thinkingMode, reasoningEffort) }
+        guard let reasoningLevel else {
+            // No level flag: the operator's --thinking/--reasoning-effort
+            // values stand, unless nothing was chosen and the model's card
+            // declares thinking as its default (Qwen 4). An explicit
+            // `--thinking off` always wins; a model that declares no default
+            // keeps the historical off.
+            var thinking = thinkingMode
+            var effort = reasoningEffort
+            if !thinking.isEnabled, !reasoningExplicit,
+                let resolved = try? EngineFactories.pluginRegistry.resolve(directory),
+                let identity = try? resolved.modelIdentity(),
+                identity.sampling.thinking?.enabledByDefault == true
+            {
+                thinking = .on
+                // Let the template apply its own default effort (high for
+                // Qwen 4); naming one here would bypass the plugin's control.
+                effort = nil
+                ServerLog.residency("thinking=on (the model's card default)")
+            }
+            return (thinking, effort)
+        }
         if let control = (try? EngineFactories.pluginRegistry.resolve(directory))?
             .reasoningControl
         {

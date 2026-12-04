@@ -5,11 +5,12 @@ import Foundation
 /// TinyTitan exposes exactly what the installed template implements: Ornith 1.5
 /// and Qwen 3.6 define only the binary `enable_thinking` switch, while the
 /// Qwen3.8-Flash-Next template additionally defines `reasoning_effort`
-/// low|medium|xhigh (default xhigh). Verified against the pinned upstream
-/// `chat_template.jinja` on 2026-08-27; see docs/qwen38-flash-next-port.md.
-/// Re-verified 2026-09-11 against every installed template (Qwen 3.6,
-/// AgentWorld, Ornith 1.5, Qwen3.8, and the CPU engine's Qwen3.5):
-/// ReasoningLevelTemplateTests renders each one.
+/// low|medium|xhigh (default xhigh). Qwen 4 35B-A3B defines
+/// low|high|xhigh (default high), as its model card states. Verified against
+/// the pinned upstream `chat_template.jinja` on 2026-08-27; see
+/// docs/qwen38-flash-next-port.md. Re-verified 2026-09-11 against every
+/// installed template (Qwen 3.6, AgentWorld, Ornith 1.5, Qwen3.8, and the CPU
+/// engine's Qwen3.5): ReasoningLevelTemplateTests renders each one.
 public enum ModelReasoningControl: Sendable, Equatable {
     case binaryThinking
     /// The levels the template accepts are listed, not inferred from the
@@ -57,10 +58,16 @@ extension ModelFamily {
             return .thinkingWithEffortLevels(
                 defaultEffort: .xhigh, supported: [.low, .medium, .xhigh])
         case .qwen4flash, .qwen4flashMTP:
-            // Same four-mode template as the 3.8 preview. Declared separately
-            // so a 4.0 template that adds or drops a level changes only here.
+            // Qwen 4 35B-A3B's card defines reasoning_effort
+            // xhigh|high|low|off, defaulting to high. `off` is the thinking
+            // switch, not an effort, so it is not in this list.
+            //
+            // Declared separately from the 3.8 preview on purpose: the 3.8
+            // template accepts medium and defaults to xhigh, while the 4.0
+            // template raises on medium. Advertising the 3.8 set here would
+            // send an effort this template refuses.
             return .thinkingWithEffortLevels(
-                defaultEffort: .xhigh, supported: [.low, .medium, .xhigh])
+                defaultEffort: .high, supported: [.low, .high, .xhigh])
         case .laguna:
             // Laguna's template takes `enable_thinking` as a boolean, so the
             // runtime offers the ordinary on/off switch.

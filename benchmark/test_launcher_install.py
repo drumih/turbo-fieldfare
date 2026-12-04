@@ -64,6 +64,11 @@ CANONICAL = {
 
 # Single-width (4-bit only) models: their directory is their stem directly.
 SINGLE_WIDTH_MODELS = {
+    "qwen4-35b": (
+        "Qwen 4 35B-A3B 4E-8R",
+        "qwen4-35b-a3b_4E8R",
+        "qwen4-35b",
+    ),
     "inkling-q4-k-xl-unsloth": (
         "Inkling 2 Mini UD-Q4_K_XL (Unsloth)",
         "inkling-2-mini_GGUF-Q4",
@@ -297,13 +302,13 @@ class MissingOffersTests(unittest.TestCase):
             )
         return rows
 
-    def test_an_empty_install_directory_offers_the_three_supported_installs(self) -> None:
+    def test_an_empty_install_directory_offers_the_four_supported_installs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="missing-") as directory:
             rows = self.offers(pathlib.Path(directory))
         names = [row[0] for row in rows]
-        self.assertEqual(names, ["ornith", "inkling-q4-k-xl-unsloth", "inkling2mini"])
-        # Three single-width installs, one row each: the shipped matrix.
-        self.assertEqual(len(rows), 3, "one row per supported install")
+        self.assertEqual(names, ["ornith", "qwen4-35b", "inkling-q4-k-xl-unsloth", "inkling2mini"])
+        # Four single-width installs, one row each: the shipped matrix.
+        self.assertEqual(len(rows), 4, "one row per supported install")
         for row in rows:
             self.assertIn(row[1], ("4", "8"))
             self.assertTrue(row[3], f"offer row has no label: {row}")
@@ -326,12 +331,14 @@ class MissingOffersTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="missing-") as directory:
             root = pathlib.Path(directory)
             (root / "ornith-1.5_35B_A3B_4Bit").mkdir()
+            (root / "qwen4-35b-a3b_4E8R").mkdir()
             (root / "inkling-2-mini_NVFP4").mkdir()
             rows = self.offers(root)
         offered = {(row[0], row[1]) for row in rows}
         self.assertNotIn(("ornith", "4"), offered)
+        self.assertNotIn(("qwen4-35b", "4"), offered)
         self.assertNotIn(("inkling2mini", "4"), offered)
-        self.assertIn(("inkling-q4-k-xl-unsloth", "4"), offered, "the third row is still missing")
+        self.assertIn(("inkling-q4-k-xl-unsloth", "4"), offered, "the last row is still missing")
 
     def test_nothing_missing_offers_nothing(self) -> None:
         with tempfile.TemporaryDirectory(prefix="missing-") as directory:
@@ -572,7 +579,7 @@ class MenuRowPaddingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             models = pathlib.Path(empty)
             drawn = self.pick("1", models)
-            for plain, padded in (("1", "01"), ("2", "02"), ("3", "03")):
+            for plain, padded in (("1", "01"), ("2", "02"), ("3", "03"), ("4", "04")):
                 with self.subTest(row=plain, reply=padded):
                     bare = self.pick(plain, models)
                     pad = self.pick(padded, models)
@@ -593,9 +600,9 @@ class MenuRowPaddingTests(unittest.TestCase):
     def test_a_padded_reply_past_the_end_still_refuses(self) -> None:
         with tempfile.TemporaryDirectory() as empty:
             models = pathlib.Path(empty)
-            # The catalogue has three rows; 04 and 08 are past its end, and 08
+            # The catalogue has four rows; 05 and 08 are past its end, and 08
             # is the octal reading the guard must not accept.
-            for padded in ("00", "04", "08"):
+            for padded in ("00", "05", "08"):
                 with self.subTest(reply=padded):
                     pad = self.pick(padded, models)
                     combined = pad.stdout + pad.stderr

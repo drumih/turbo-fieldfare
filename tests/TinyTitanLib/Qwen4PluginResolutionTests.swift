@@ -55,6 +55,25 @@ struct Qwen4PluginResolutionTests {
         let identity = try #require(try resolved.modelIdentity())
         #expect(identity.catalogID == "qwen4-35b-a3b_4E8R")
         #expect(identity.displayName == "Qwen 4 35B-A3B 4E-8R")
+        #expect(identity.contextLimit == 1_048_576)
+        #expect(
+            identity.reasoningControl
+                == .thinkingWithEffortLevels(
+                    defaultEffort: .high, supported: [.low, .high, .xhigh]))
+        // The card publishes two rows: instruct is the base and thinking is
+        // the twin, with thinking as the declared default.
+        #expect(identity.sampling.temperature == 0.7)
+        #expect(identity.sampling.topP == 0.80)
+        #expect(identity.sampling.presencePenalty == 1.5)
+        let thinking = try #require(identity.sampling.thinking)
+        #expect(thinking.enabledByDefault)
+        #expect(thinking.temperature == 1.0)
+        #expect(thinking.topP == 0.95)
+        #expect(thinking.presencePenalty == 0)
+        // The engine metadata carries the same pair, so the request validator
+        // can choose the row from the request's mode without a load.
+        let metadata = try resolved.engineFactory().metadata(directory)
+        #expect(metadata.sampling == identity.sampling)
     }
 
     @Test func unsupportedQwen4IdentitiesAndWidthsFail() throws {

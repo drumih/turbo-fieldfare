@@ -3,6 +3,7 @@ import Testing
 
 @testable import TinyTitanRepackCore
 @testable import TinyTitanCore
+import TinyTitanFormat
 
 /// `ArchInfo` parsing for the Qwen 4.0 Flash family (`qwen4-omni-120b-think`).
 ///
@@ -126,6 +127,7 @@ struct Qwen4FlashArchInfoTests {
             "ple_conv_kernel_size": 4, "ngram_size": 3,
             "ngram_vocab_size_base": 10_000_000, "heads_per_ngram": 8,
             "make_ngram_vocab_size_divisible_by": 512,
+            "max_position_embeddings": 1_048_576,
             "hidden_act": "silu", "output_gate_type": "sigmoid",
             "tie_word_embeddings": false, "layer_types": layerTypes,
             "rope_parameters": [
@@ -158,6 +160,10 @@ struct Qwen4FlashArchInfoTests {
         #expect(a.pleVocabSizeBase == 10_000_000)
         #expect(a.pleHeadsPerNgram == 8)
         #expect(a.fullAttentionLayerMask.filter { $0 == 1 }.count == 10)
+        // The card's native window travels in the variant-owned geometry, so
+        // the generic format learns no model knowledge and the server's
+        // native-context ceiling can read it from the install.
+        #expect(a.variantGeometry?.scalars["contextLength"] == 1_048_576)
     }
 
     @Test("A config claiming the 35B shape must match it")

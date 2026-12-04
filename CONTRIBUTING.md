@@ -64,13 +64,13 @@ the model-load path, also run the golden baseline, which is the only check that
 exercises real inference:
 
 ```bash
-tools/golden-baseline.sh --check 8        # Ornith 1.5 8-bit, the default target
-tools/golden-baseline.sh --check 4        # Ornith 1.5 4-bit
+tools/golden-baseline.sh --check ornith-4    # Ornith 1.5 4-bit, the default target
+tools/golden-baseline.sh --check qwen4       # Qwen 4 35B-A3B 4E-8R, when installed
 ```
 
 It compares greedy, fixed-seed output against `benchmark/golden/`. A baseline is
 valid for one (machine, build, model) triple — capture your own with
-`tools/golden-baseline.sh 8` before making changes, and re-capture only for a
+`tools/golden-baseline.sh ornith-4` before making changes, and re-capture only for a
 deliberate numerics change. **Only models already installed under `models/` can
 be checked.** That directory is deliberately kept below the full supported set to
 save disk: a target with no install is reported as *not checked*, and it is never

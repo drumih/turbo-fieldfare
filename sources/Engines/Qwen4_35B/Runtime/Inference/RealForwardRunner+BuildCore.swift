@@ -39,6 +39,16 @@ extension RealForwardRunner {
             guard model.config.ropeNeoxSubdim else {
                 throw RuntimeConfigurationError.yaRNUnsupportedArchitecture
             }
+            // A rung at or below the model's native window is not an
+            // extension: YaRN's factor would be ≤ 1 and its precondition
+            // (target > original) would trap. Refuse it by name.
+            guard
+                runtimeConfiguration.yarnContextTokens
+                    > RuntimeConfiguration.nativeMaximumContextTokens
+            else {
+                throw RuntimeConfigurationError.yaRNNotNeeded(
+                    runtimeConfiguration.yarnContextTokens)
+            }
             yarnParameters = YaRNRoPEParameters(
                 headDim: model.config.fullHeadDim,
                 partialRotaryFactor: model.config.partialRotaryFactor,

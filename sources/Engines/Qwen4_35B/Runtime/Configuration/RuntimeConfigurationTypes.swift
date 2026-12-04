@@ -138,6 +138,7 @@ public enum RuntimeConfigurationError: Error, CustomStringConvertible, Equatable
     case invalidPrefillChunkTokens(Int)
     case invalidYaRNContextTokens(Int)
     case contextRequiresYaRN(Int)
+    case yaRNNotNeeded(Int)
     case yaRNContextMismatch(maxContext: Int, configured: Int)
     case contextExceedsMaximum(Int)
     case yaRNUnsupportedArchitecture
@@ -165,6 +166,9 @@ public enum RuntimeConfigurationError: Error, CustomStringConvertible, Equatable
         case .contextRequiresYaRN(let value):
             return
                 "context \(value) exceeds the native \(RuntimeConfiguration.nativeMaximumContextTokens)-token limit; enable YaRN"
+        case .yaRNNotNeeded(let value):
+            return
+                "context \(value) is within the native \(RuntimeConfiguration.nativeMaximumContextTokens)-token limit; use --rope-scaling none"
         case .yaRNContextMismatch(let maxContext, let configured):
             return "YaRN is configured for \(configured) tokens, but max context is \(maxContext)"
         case .yaRNUnsupportedArchitecture:

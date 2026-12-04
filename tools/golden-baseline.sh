@@ -8,10 +8,11 @@
 #   tools/golden-baseline.sh --check [...]    # compare against the stored file
 #   tools/golden-baseline.sh --server [...]   # CLI and server must agree
 #
-# Targets: ornith-4, inkling2-gguf-q4 and inkling2-nvfp4 — the shipped matrix
-# (TT-142). A target is inert until its install is present, and release.sh
-# demands the baseline as soon as it is. Bare `4` still means Ornith 1.5
-# 35B-A3B 4-bit, because the stored baseline is named for it.
+# Targets: ornith-4, qwen4, inkling2-gguf-q4 and inkling2-nvfp4 — the shipped
+# matrix (TT-142) plus the Qwen 4 route added in TT-149. A target is inert until
+# its install is present, and release.sh demands the baseline as soon as it is.
+# Bare `4` still means Ornith 1.5 35B-A3B 4-bit, because the stored baseline is
+# named for it.
 #
 # Determinism comes from greedy decoding: --temperature 0 with a fixed seed and
 # a fixed prompt. Greedy means the sampler never draws, so the only inputs are

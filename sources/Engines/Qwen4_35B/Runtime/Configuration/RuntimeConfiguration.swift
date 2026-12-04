@@ -12,7 +12,7 @@ public struct RuntimeConfiguration: Sendable, Equatable {
     /// which is why the sites that want it name this rather than taking
     /// `.max()` of the list and inventing a fallback for a branch that cannot
     /// happen.
-    public static let nativeMaximumContextTokens = 262_144
+    public static let nativeMaximumContextTokens = 1_048_576
     /// The YaRN rungs. `2_097_152` is the LongRoPE-scale window: at the native
     /// 262 144 it is exactly the 8x that arXiv 2402.13753 reports without
     /// fine-tuning, and `YaRNRoPEParameters` derives factor 8 from the two

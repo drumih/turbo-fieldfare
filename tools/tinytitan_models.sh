@@ -140,7 +140,7 @@ tinytitan_resolve_model() {
       TINYTITAN_MODEL_LABEL="Qwen 4 35B-A3B 4E-8R"
       TINYTITAN_MODEL_FAMILY=qwen4flash
       TINYTITAN_MODEL_ENGINES=gpu
-      TINYTITAN_MODEL_THINKING="off,on" ;;
+      TINYTITAN_MODEL_THINKING="off,low,high,xhigh" ;;
     inkling-q4-k-xl-unsloth|inkling_Q4_K_XL_Unsloth|inkling_q4_k_xl_unsloth|inkling2-ud-q4-k-xl-unsloth|inkling2-gguf-q4|inkling2-q4|inkling-2-mini-gguf-q4)
       TINYTITAN_MODEL_KEY=inkling-q4-k-xl-unsloth
       TINYTITAN_MODEL_STEM="inkling-2-mini_GGUF-Q4"
@@ -180,7 +180,7 @@ tinytitan_resolve_quant() {
 # whatever quant recipe the manifest inside carries.
 tinytitan_install_dirname() {
   case "${TINYTITAN_MODEL_STEM:-}" in
-    inkling-2-mini_GGUF-Q4|inkling-2-mini_NVFP4)
+    inkling-2-mini_GGUF-Q4|inkling-2-mini_NVFP4|qwen4-35b-a3b_4E8R)
       printf '%s' "$TINYTITAN_MODEL_STEM" ;;
     *)
       printf '%s_%s' "${TINYTITAN_MODEL_STEM:-}" "${TINYTITAN_QUANT_DIR:-}" ;;

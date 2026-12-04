@@ -160,6 +160,7 @@ enum RoutingFixture {
     static func router(
         initial: String = alpha.id,
         reasoning: ReasoningLevel = .off,
+        reasoningExplicit: Bool = true,
         log: RoutingEventLog,
         gates: [String: RoutingGate] = [:],
         failing: Set<String> = [],
@@ -167,6 +168,7 @@ enum RoutingFixture {
     ) throws -> ModelRouter {
         try ModelRouter(
             catalog: catalog, initialModelID: initial, reasoning: reasoning,
+            reasoningExplicit: reasoningExplicit,
             maximumContext: configuredContext,
             loader: { entry, choice in
                 log.append("load \(entry.id)")

@@ -60,14 +60,15 @@ public struct ModelProfile: Sendable, Equatable {
             sampling: GenerationDefaults.Sampling, topKSimd: Bool, attnSimd: Bool,
             hcFused: Bool, qsaSelect: Bool, keepWired: Bool
         )] = [
-            // Qwen 4 35B-A3B 4E-8R. Inherited values, stated as such: no
-            // install existed when the row was written. The budget, prefetch
-            // depth and prefill chunk follow the qwen3.8-flash-next 4-bit row
-            // (the same Flash graph class); the sampling is the checkpoint's
-            // own `generation_config.json` (temperature 1.0, top-k 20, top-p
-            // 0.95), stated rather than borrowed from the house. TT-149's
-            // optimization pass replaces every number here with measurements
-            // on the real install at `--ram-budget 12G --max-context 262144`.
+            // Qwen 4 35B-A3B 4E-8R. The sampling is the checkpoint's own
+            // `generation_config.json` and the card's thinking row (temperature
+            // 1.0, top-k 20, top-p 0.95); the instruct row lives in
+            // `GenerationDefaults.qwen4Instruct`. The budget, prefetch depth and
+            // prefill chunk are inherited from the qwen3.8-flash-next 4-bit row
+            // (the same Flash graph class) because no install existed when this
+            // row was written. TT-149's optimization pass replaces those three
+            // with measurements on the real install at
+            // `--ram-budget 12G --max-context 262144`.
             Key("qwen4-35b-a3b-4e8r", 4): (
                 12 << 30, 1, 2_048,
                 GenerationDefaults.Sampling(

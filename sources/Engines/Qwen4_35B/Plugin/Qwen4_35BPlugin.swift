@@ -130,29 +130,47 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
 
     static func metadata(_ directory: URL) throws -> EngineModelMetadata {
         let identity = try ManifestReader.peekIdentity(directoryURL: directory)
-        let sampling = ModelProfile.resolve(identity: identity).sampling
+        let profile = ModelProfile.resolve(identity: identity)
         return EngineModelMetadata(
             modelID: identity.modelID, family: identity.family.rawValue,
             weightBits: identity.weightBits,
-            sampling: SamplingProfile(
-                temperature: sampling.temperature, topK: sampling.topK, topP: sampling.topP,
-                minP: sampling.minP, presencePenalty: sampling.presencePenalty, thinking: nil),
+            sampling: samplingProfile(profile),
             reasoningControl: coreControl(identity.family.reasoningControl))
     }
 
     static func hostIdentity(_ directory: URL) throws -> ModelIdentity {
         let identity = try ManifestReader.peekIdentity(directoryURL: directory)
-        let sampling = ModelProfile.resolve(identity: identity).sampling
+        let profile = ModelProfile.resolve(identity: identity)
         return ModelIdentity(
             modelID: identity.modelID,
             catalogID: "qwen4-35b-a3b_4E8R",
             displayName: displayName,
             family: identity.family.rawValue,
             weightBits: identity.weightBits,
-            sampling: SamplingProfile(
-                temperature: sampling.temperature, topK: sampling.topK, topP: sampling.topP,
-                minP: sampling.minP, presencePenalty: sampling.presencePenalty, thinking: nil),
-            reasoningControl: coreControl(identity.family.reasoningControl))
+            sampling: samplingProfile(profile),
+            reasoningControl: coreControl(identity.family.reasoningControl),
+            contextLimit: 1_048_576)
+    }
+
+    /// The card's two sampling rows, in the one shape a front end reads.
+    ///
+    /// `SamplingProfile`'s own fields are the non-thinking (instruct) row, and
+    /// `thinking` carries the row a request uses while thinking. The card
+    /// publishes both, and thinking is its default, so `enabledByDefault` is
+    /// true. A request that turns thinking off therefore samples
+    /// 0.7 / top-p 0.80 / presence 1.5, and one that leaves it on samples
+    /// 1.0 / top-p 0.95 / presence 0 — without a second model load.
+    static func samplingProfile(_ profile: ModelProfile) -> SamplingProfile {
+        let thinking = profile.sampling
+        let instruct = GenerationDefaults.qwen4Instruct
+        return SamplingProfile(
+            temperature: instruct.temperature, topK: instruct.topK,
+            topP: instruct.topP, minP: instruct.minP,
+            presencePenalty: instruct.presencePenalty,
+            thinking: ThinkingDefaults(
+                enabledByDefault: true,
+                temperature: thinking.temperature, topK: thinking.topK,
+                topP: thinking.topP, presencePenalty: thinking.presencePenalty))
     }
 
     static func preview(_ directory: URL, requestedChunk: Int?) throws -> EngineSessionPreview {

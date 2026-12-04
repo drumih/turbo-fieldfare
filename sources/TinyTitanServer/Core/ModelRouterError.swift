@@ -88,6 +88,7 @@ public actor ModelRouter: ServerInferenceBackend, ResidencyManaging, PromptToken
         catalog: ModelCatalog,
         initialModelID: String,
         reasoning: TinyTitanCore.ReasoningLevel,
+        reasoningExplicit: Bool = true,
         maximumContext: Int,
         loader: @escaping Loader,
         counter: @escaping Counter = ModelRouter.standardCounter
@@ -98,7 +99,10 @@ public actor ModelRouter: ServerInferenceBackend, ResidencyManaging, PromptToken
         /// Registers an entry under its own id, and remembers it for the
         /// `/v1/models` listing only once per install.
         func register(_ entry: ModelCatalog.Entry, into servedList: inout [ServedModel]) throws {
-            let choice = try ReasoningFallback.choice(for: entry.kind, requested: reasoning)
+            let requested = ReasoningFallback.defaultedLevel(
+                reasoning, explicit: reasoningExplicit,
+                enabledByDefault: entry.sampling.thinking?.enabledByDefault == true)
+            let choice = try ReasoningFallback.choice(for: entry.kind, requested: requested)
             choices[entry.id] = choice
             entries[entry.id] = entry
             servedList.append(

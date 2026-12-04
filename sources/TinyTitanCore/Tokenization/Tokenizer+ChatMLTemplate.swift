@@ -66,18 +66,22 @@ extension GFTokenizer {
                 content = content.isEmpty ? instruction : instruction + "\n\n" + content
             }
             if message.role == .assistant {
-                // Historical assistant turns carry their reasoning *stripped*:
-                // the template takes everything after the last `</think>` as the
-                // answer and wraps it back in `<think>…</think>` only when the
-                // turn comes after the last real user query (the turn being
-                // continued). This renderer emitted the raw content, so a
-                // previous turn's whole chain of thought stayed in every prompt
-                // — context the template exists to remove, and a prompt shape
-                // the model was not trained on. `preserve_thinking`, which the
-                // template also honours, has no equivalent here.
-                let (reasoning, answer) = Self.splitThinking(content)
+                // Historical assistant turns carry their reasoning *stripped*
+                // unless the caller replayed it explicitly: the template takes
+                // everything after the last `</think>` as the answer and wraps
+                // it back in `<think>…</think>` only when the turn comes after
+                // the last real user query (the turn being continued). A
+                // caller that sends `reasoning_content` (Qwen 4's card does)
+                // has explicitly asked to preserve it, so it is rendered for
+                // historical turns too; content-embedded reasoning keeps the
+                // template's strip rule.
+                let (parsedReasoning, parsedAnswer) = Self.splitThinking(content)
+                let explicit = message.reasoning?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let reasoning = explicit ?? parsedReasoning
+                let answer = explicit == nil ? parsedAnswer : content
                 content =
-                    index > lastQueryIndex
+                    index > lastQueryIndex || explicit != nil
                     ? "<think>\n" + reasoning + "\n</think>\n\n" + answer
                     : answer
             }

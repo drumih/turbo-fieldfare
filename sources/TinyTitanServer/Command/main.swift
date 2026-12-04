@@ -106,6 +106,7 @@ do {
             catalog: catalog,
             initialModelID: initial.id,
             reasoning: arguments.requestedReasoningLevel,
+            reasoningExplicit: arguments.reasoningExplicit,
             maximumContext: arguments.maxContext,
             loader: ModelRouter.standardLoader(arguments: arguments))
         if !arguments.lazyLoad {

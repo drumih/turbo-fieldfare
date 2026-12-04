@@ -56,7 +56,9 @@ and it needs a decision recorded in the plan first.
 directory is the name of the target:
 
 - **`sources/Engines/`** — one target per engine. Three are shipped and served:
-  `Ornith35B4Bit`, `Inkling2GGUFQ4` and `Inkling2NVFP4`. `Qwen38FlashNext` is
+  `Ornith35B4Bit`, `Inkling2GGUFQ4` and `Inkling2NVFP4`. `Qwen4_35B` is the
+  fourth route, added in TT-149 (text-only, in qualification: its install,
+  golden and performance record are not on disk yet). `Qwen38FlashNext` is
   restored only as a reference route for `qwen3.8-flash-next-8bitrest`, refuses MTP,
   and is listed in `unshippedTargets` rather than presented as qualified. The dense family
   (`DenseGPU` and the six `Qwen35Dense*` variants), the old 6.x runtime and its

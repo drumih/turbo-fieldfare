@@ -94,7 +94,10 @@ class SourceOfTruthTests(unittest.TestCase):
         self.assertIn("inkling-2-mini-nvfp4", block["models"])
         self.assertNotIn("inkling-2-mini_GGUF-Q4", block["models"])
         self.assertNotIn("inkling-2-mini_NVFP4", block["models"])
-        model_limit_overrides = {"inkling-2-mini-gguf-q4": {"context": 131072, "output": 32768}}
+        model_limit_overrides = {
+            "inkling-2-mini-gguf-q4": {"context": 131072, "output": 32768},
+            "qwen4-35b-a3b_4E8R": {"context": 1048576, "output": 131072},
+        }
         for model_id, model in block["models"].items():
             with self.subTest(model=model_id):
                 expected = model_limit_overrides.get(

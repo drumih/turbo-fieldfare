@@ -20,6 +20,16 @@ import TinyTitanCore
 /// would make `--reasoning` useless with a mixed catalog, so each model gets
 /// the closest thing its template defines.
 package enum ReasoningFallback {
+    /// A model whose card declares thinking as its default gets it when the
+    /// operator did not choose a level. An explicit `off` always wins, and a
+    /// model that does not declare the default keeps the historical off.
+    package static func defaultedLevel(
+        _ requested: ReasoningLevel, explicit: Bool, enabledByDefault: Bool
+    ) -> ReasoningLevel {
+        guard !explicit, requested == .off, enabledByDefault else { return requested }
+        return .on
+    }
+
     /// `whenOn` is what the model's template does when thinking is switched
     /// on with no effort named; the server's catalog supplies it.
     package static func effectiveLevel(

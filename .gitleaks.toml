@@ -62,4 +62,7 @@ regexes = [
   '''^inkling-q4-k-xl-unsloth$''',
   '''^inkling2_gguf_header\.bin$''',
   '''^qwen3\.5_2B_4Bit$''',
+  # SHA-256 of "abc", a standard test vector in GoldenCaptureManifestTests.
+  # generic-api-key matches the hex run; it is not a credential.
+  '''^ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad$''',
 ]

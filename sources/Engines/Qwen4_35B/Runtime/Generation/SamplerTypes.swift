@@ -57,12 +57,17 @@ public enum GenerationDefaults {
         temperature: 0.7, topK: topK,
         topP: 0.80, presencePenalty: 1.5)
 
-    /// Qwen 4.0 Flash's two rows.
+    /// Qwen 4.0 Flash's two rows, from the Qwen4-35B-A3B model card
+    /// (published 2026-12-04):
     ///
-    /// The 4.0 card is not published yet, so these are the 3.8 preview's rows
-    /// copied as a starting contract (thinking is the default). They are
-    /// separate constants on purpose: the 4.0 checkpoint can change its
-    /// instruct penalty without touching the 3.8 model's behavior.
+    ///   thinking     temperature 1.0, top_p 0.95, top_k 20, min_p 0,
+    ///                presence 0, repetition 1.0
+    ///   non-thinking temperature 0.7, top_p 0.80, top_k 20, min_p 0,
+    ///                presence 1.5, repetition 1.0
+    ///
+    /// Thinking is the card's default. They are separate constants on purpose:
+    /// a later 4.0 checkpoint can change its instruct penalty without touching
+    /// the 3.8 model's behavior.
     public static let qwen4Thinking = Sampling(
         temperature: 1.0, topK: topK,
         topP: 0.95)

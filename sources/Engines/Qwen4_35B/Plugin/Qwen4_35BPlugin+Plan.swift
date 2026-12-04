@@ -30,16 +30,26 @@ extension Qwen4Flash35BPlugin {
             manifest.map { Double($0.expertStride) * Double($0.arch.numLayers) } ?? 0
         let residentFloor = RuntimeConfiguration.residentFloorBytes(
             residentWeightBytes: manifest?.files["model_weights.bin"].map { Int($0.size) } ?? 0)
+        // The RAM target names the whole process, and the KV cache plus the
+        // QSA indexer are the two claims that grow with the window rather than
+        // with the expert cache. Counting them here is what makes
+        // `--ram-budget 12G --max-context 1048576` a footprint the cache
+        // derivation actually fits, instead of one it silently overshoots.
+        let kvBytes = Self.contextCacheBytes(
+            arch: arch, options: options,
+            prefillChunk: options.prefillChunkTokens ?? profile.prefillChunkTokens
+                ?? RuntimeConfiguration.qwenLongPrefillChunkTokens)
+        let budgetFloor = residentFloor + kvBytes
         let appliedSlots = { options.expertCacheSlots ?? slotOverride ?? $0 }
         let derivedSlots: Int
         if let target = options.expertCacheBudgetBytes {
             derivedSlots = RuntimeConfiguration.expertCacheSlotsFitting(
                 expertStrideBytes: manifest?.expertStride ?? 0,
-                layers: manifest?.arch.numLayers ?? 0, cacheBytes: target - residentFloor)
+                layers: manifest?.arch.numLayers ?? 0, cacheBytes: target - budgetFloor)
             for line in DenseExpertCacheDiagnostics.targetLines(
                 targetBytes: target, appliedSlots: appliedSlots(derivedSlots),
                 derivedSlots: derivedSlots, cacheBytesPerSlot: cachePerSlot,
-                residentFloorBytes: residentFloor)
+                residentFloorBytes: residentFloor, kvBytes: kvBytes)
             {
                 host.log(line)
             }
@@ -50,7 +60,8 @@ extension Qwen4Flash35BPlugin {
             host.log(
                 DenseExpertCacheDiagnostics.profileLine(
                     appliedSlots: appliedSlots(derivedSlots), derivedSlots: derivedSlots,
-                    cacheBytesPerSlot: cachePerSlot, residentFloorBytes: residentFloor))
+                    cacheBytesPerSlot: cachePerSlot, residentFloorBytes: residentFloor,
+                    kvBytes: kvBytes))
         } else {
             derivedSlots = RuntimeConfiguration.minimumExpertCacheSlots
         }
@@ -137,5 +148,42 @@ extension Qwen4Flash35BPlugin {
             decodeSeconds: result.decodeSeconds, reason: result.reason,
             kvPosition: result.kvPosition, kvBackedTokenIDs: result.kvBackedTokenIDs,
             uncommittedBoundaryTokenIDs: result.uncommittedBoundaryTokenIDs)
+    }
+
+    /// KV rows plus the QSA indexer's raw/pooled keys, at the context the
+    /// session was asked for. The KV manager's own worst-case formula is used
+    /// rather than a copy of its layout, so a storage change cannot leave this
+    /// budget quietly wrong.
+    static func contextCacheBytes(
+        arch: ArchConfig, options: SessionBuildOptions, prefillChunk: Int
+    ) -> Int {
+        let kv = KVCacheManager.worstCaseBytes(
+            config: arch, maxContext: options.maxContext,
+            precision: options.kvCachePrecision, slots: options.slots,
+            fp16RingEnabled: true, slidingWindow: arch.slidingWindow,
+            maxPrefillChunkTokens: prefillChunk,
+            windowTokens: options.hostKVWindowTokens)
+        let host =
+            options.hostKVWindowTokens == nil
+            ? 0
+            : KVCacheManager.worstCaseHostArenaBytes(
+                config: arch, maxContext: options.maxContext,
+                precision: options.kvCachePrecision, slots: options.slots)
+        return kv + host + indexerCacheBytes(arch: arch, maxContext: options.maxContext)
+    }
+
+    /// The QSA indexer keeps one raw key row per token and one pooled row per
+    /// `compressRatio` tokens, per full-attention layer, in fp16. Its scores
+    /// are fp32 and its selection is one byte per token.
+    static func indexerCacheBytes(arch: ArchConfig, maxContext: Int) -> Int {
+        guard arch.sparseIndexer.enabled else { return 0 }
+        let layers = arch.fullAttentionLayerMask.filter { $0 == 1 }.count
+        let f16 = MemoryLayout<Float16>.stride
+        let pooledRows = maxContext / max(1, arch.sparseIndexer.compressRatio) + 1
+        let raw = layers * maxContext * arch.sparseIndexer.headDim * f16
+        let pooled = layers * pooledRows * arch.sparseIndexer.headDim * f16
+        let scores = layers * pooledRows * MemoryLayout<Float>.stride
+        let selection = layers * maxContext
+        return raw + pooled + scores + selection
     }
 }

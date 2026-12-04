@@ -277,6 +277,21 @@ struct ModelRouterTests {
         // also what made the gate's single stored continuation a hang rather than a
         // curiosity.
     }
+
+    /// The model's card, not the server's historical off, decides an omitted
+    /// mode. An explicit choice still wins, and a model that declares no
+    /// default keeps off.
+    @Test func aModelThatDeclaresThinkingByDefaultGetsItWhenUnchosen() throws {
+        let router = try Fixture.router(
+            reasoning: .off, reasoningExplicit: false, log: RoutingEventLog())
+        let flash = try #require(router.servedModel(named: Fixture.flash.id))
+        #expect(flash.reasoningProfile.thinkingMode == .on)
+        #expect(flash.reasoningProfile.effectiveEffort == .xhigh)
+        let alpha = try #require(router.servedModel(named: Fixture.alpha.id))
+        #expect(alpha.reasoningProfile.thinkingMode == .off)
+        let small = try #require(router.servedModel(named: Fixture.small.id))
+        #expect(small.reasoningProfile.thinkingMode == .off)
+    }
 }
 
 @Suite("Reasoning fallback")

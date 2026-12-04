@@ -1,4 +1,5 @@
 import Foundation
+import TinyTitanFormat
 
 /// Qwen 4.0 Flash config and draft-head loaders.
 ///
@@ -78,6 +79,14 @@ extension ArchInfo {
             (quant["group_size"] as? Int)
             ?? (quant["group_size"] as? NSNumber)?.intValue ?? 64
         let headDim = try i("head_dim")
+        // The checkpoint's native window. Qwen 4 35B-A3B declares 1,048,576;
+        // writing it into `variantGeometry` is what lets the server accept a
+        // native `--max-context` larger than the generic 262,144 ceiling. The
+        // format carries it as variant-owned data, so no generic `arch` field
+        // grows model knowledge.
+        let maxPosition =
+            (tc["max_position_embeddings"] as? Int)
+            ?? (tc["max_position_embeddings"] as? NSNumber)?.intValue ?? 0
 
         let arch = ArchInfo(
             hiddenSize: try i("hidden_size"),
@@ -131,7 +140,11 @@ extension ArchInfo {
             pleHeadsPerNgram: try i("heads_per_ngram"),
             pleVocabDivisor: iOpt("make_ngram_vocab_size_divisible_by", 128),
             routerNormTopK: (tc["norm_topk_prob"] as? Bool) ?? true,
-            quantGroupSize: group)
+            quantGroupSize: group,
+            variantGeometry: maxPosition > 0
+                ? SSDAIVariantGeometryV1(
+                    scalars: ["contextLength": Double(maxPosition)])
+                : nil)
         try crossCheckQwen4Flash(arch, configPath: configPath)
         try crossCheckProductionQwen4Flash35B(arch, configPath: configPath)
         return arch

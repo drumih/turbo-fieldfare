@@ -103,11 +103,16 @@ package struct OpenAIChatMessage: Codable, Equatable, Sendable {
     package let toolCalls: [OpenAIToolCall]?
     package let toolCallID: String?
     package let name: String?
+    /// A historical assistant turn's thought text, as vLLM/DeepSeek clients
+    /// replay it. Qwen 4's template takes it as `reasoning_content` and keeps
+    /// it while `preserve_thinking` is on (its default).
+    package let reasoningContent: String?
 
     enum CodingKeys: String, CodingKey {
         case role, content, name
         case toolCalls = "tool_calls"
         case toolCallID = "tool_call_id"
+        case reasoningContent = "reasoning_content"
     }
 
     package init(
@@ -115,13 +120,15 @@ package struct OpenAIChatMessage: Codable, Equatable, Sendable {
         content: OpenAIMessageContent?,
         toolCalls: [OpenAIToolCall]?,
         toolCallID: String?,
-        name: String?
+        name: String?,
+        reasoningContent: String? = nil
     ) {
         self.role = role
         self.content = content
         self.toolCalls = toolCalls
         self.toolCallID = toolCallID
         self.name = name
+        self.reasoningContent = reasoningContent
     }
 }
 

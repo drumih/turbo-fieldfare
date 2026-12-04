@@ -83,6 +83,39 @@
             }
           }
         },
+        "qwen4-35b-a3b_4E8R": {
+          "name": "Qwen 4 35B-A3B 4E-8R",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": false,
+          "attachment": false,
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 1048576,
+            "output": 131072
+          },
+          "variants": {
+            "off": {
+              "reasoningEffort": "off"
+            },
+            "low": {
+              "reasoningEffort": "low"
+            },
+            "high": {
+              "reasoningEffort": "high"
+            },
+            "xhigh": {
+              "reasoningEffort": "xhigh"
+            }
+          }
+        },
         "inkling-2-mini-gguf-q4": {
           "name": "Inkling 2 Mini UD-Q4_K_XL (Unsloth)",
           "tool_call": true,

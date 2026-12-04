@@ -26,15 +26,16 @@ enum DenseExpertCacheDiagnostics {
         appliedSlots: Int,
         derivedSlots: Int,
         cacheBytesPerSlot: Double,
-        residentFloorBytes: Int
+        residentFloorBytes: Int,
+        kvBytes: Int = 0
     ) -> String {
         let cache = Double(appliedSlots) * cacheBytesPerSlot
-        let floor = Double(residentFloorBytes)
+        let floor = Double(residentFloorBytes) + Double(kvBytes)
         return """
             TinyTitan ram profile cache=\(gib(cache)) \
             \(slotClause(appliedSlots: appliedSlots, derivedSlots: derivedSlots)) \
-            resident_floor=\(gib(floor)) estimate=\(gib(floor + cache)) \
-            (cache budget, not a process target)
+            kv=\(gib(Double(kvBytes))) resident_floor=\(gib(Double(residentFloorBytes))) \
+            estimate=\(gib(floor + cache)) (cache budget, not a process target)
             """
     }
 
@@ -49,29 +50,30 @@ enum DenseExpertCacheDiagnostics {
         appliedSlots: Int,
         derivedSlots: Int,
         cacheBytesPerSlot: Double,
-        residentFloorBytes: Int
+        residentFloorBytes: Int,
+        kvBytes: Int = 0
     ) -> [String] {
         let cache = Double(appliedSlots) * cacheBytesPerSlot
         let floor = Double(residentFloorBytes)
-        let estimate = floor + cache
+        let estimate = floor + Double(kvBytes) + cache
         let line = """
             TinyTitan ram target=\(gib(Double(targetBytes))) cache=\(gib(cache)) \
             \(slotClause(appliedSlots: appliedSlots, derivedSlots: derivedSlots)) \
-            resident_floor=\(gib(floor)) estimate=\(gib(estimate))
+            kv=\(gib(Double(kvBytes))) resident_floor=\(gib(floor)) estimate=\(gib(estimate))
             """
         guard Double(targetBytes) < estimate else { return [line] }
         let warning =
             appliedSlots == derivedSlots
             ? """
             TinyTitan ram warning: \(gib(Double(targetBytes))) is below this install's \
-            \(gib(estimate)) floor (\(gib(floor)) resident + the \(appliedSlots)-slot \
-            minimum cache); the cache is already at its smallest.
+            \(gib(estimate)) floor (\(gib(floor)) resident + \(gib(Double(kvBytes))) KV \
+            + the \(appliedSlots)-slot minimum cache); the cache is already at its smallest.
             """
             : """
             TinyTitan ram warning: \(gib(Double(targetBytes))) is below this install's \
-            \(gib(estimate)) footprint (\(gib(floor)) resident + the \(appliedSlots)-slot \
-            cache named by --expert-cache-slots); the target alone allows \(derivedSlots) \
-            slots, so the gap is the override, not the install.
+            \(gib(estimate)) footprint (\(gib(floor)) resident + \(gib(Double(kvBytes))) KV \
+            + the \(appliedSlots)-slot cache named by --expert-cache-slots); the target \
+            alone allows \(derivedSlots) slots, so the gap is the override, not the install.
             """
         return [line, warning]
     }

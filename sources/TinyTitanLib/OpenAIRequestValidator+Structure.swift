@@ -164,6 +164,26 @@ extension OpenAIRequestValidator {
         return content
     }
 
+    /// A historical assistant turn's `reasoning_content` is model output the
+    /// caller chose to replay (Qwen 4's card). It is only meaningful on an
+    /// assistant turn, and it is rendered into the prompt, so a control marker
+    /// inside it is refused exactly as one inside `content` is.
+    static func validateReasoningContent(
+        _ message: OpenAIChatMessage, role: GFTokenizer.Role
+    ) throws {
+        guard let reasoning = message.reasoningContent else { return }
+        guard role == .assistant else {
+            throw invalid(
+                "reasoning_content is only valid on an assistant message",
+                "messages", "invalid_message")
+        }
+        if let marker = controlMarker(in: reasoning) {
+            throw invalid(
+                "reasoning_content contains the control marker \(marker)",
+                "messages", "invalid_message")
+        }
+    }
+
     static func controlMarker(in text: String) -> String? {
         controlMarkers.first { text.contains($0) }
     }
@@ -223,6 +243,7 @@ extension OpenAIRequestValidator {
                 sawConversationMessage = true
             }
             let content = try Self.checkedContent(message)
+            try Self.validateReasoningContent(message, role: role)
             let calls: [GFTokenizer.HistoricalToolCall] = try (message.toolCalls ?? []).map {
                 call in
                 guard role == .assistant, call.type == "function",
@@ -282,7 +303,8 @@ extension OpenAIRequestValidator {
                     content: content,
                     toolCalls: calls,
                     toolCallID: message.toolCallID,
-                    name: message.name))
+                    name: message.name,
+                    reasoning: message.reasoningContent))
         }
         // S19: a conversation that ends with an assistant tool call that is
         // never answered by a tool result would resume from an unanswerable

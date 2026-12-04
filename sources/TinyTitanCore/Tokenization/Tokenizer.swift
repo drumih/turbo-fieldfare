@@ -395,6 +395,9 @@ public struct GFTokenizer: @unchecked Sendable {
                     ]
                 }
             }
+            if let reasoning = message.reasoning {
+                value["reasoning_content"] = reasoning
+            }
             if let toolCallID = message.toolCallID { value["tool_call_id"] = toolCallID }
             if let name = message.name { value["name"] = name }
             return value

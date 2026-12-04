@@ -63,11 +63,11 @@ class InstallMenuAnswerTests(unittest.TestCase):
         self.assertIn("INSTALLED ornith15", result.stdout + result.stderr)
 
     def test_a_number_installs_that_row(self) -> None:
-        # Row 3 is the second Inkling install in the current three-row catalogue
-        # (the matrix is Ornith 4-bit plus the two Inkling 2 Mini rows), so this
-        # also pins that a row's number is read from the list's position rather
-        # than a stale one.
-        result = run_menu("3\n")
+        # Row 4 is the second Inkling install in the current four-row catalogue
+        # (Ornith, Qwen 4, then the two Inkling 2 Mini rows), so this also pins
+        # that a row's number is read from the list's position rather than a
+        # stale one.
+        result = run_menu("4\n")
         self.assertIn("INSTALLED inkling2mini", result.stdout + result.stderr)
 
     def test_end_of_input_installs_nothing(self) -> None:
@@ -107,9 +107,9 @@ class MenuRowPaddingTests(unittest.TestCase):
       before the repair; they are in this file because the repair must not lose
       them.
 
-    The catalogue is three rows now (TT-142, 2026-11-27), so the in-range padded
-    replies are `01`-`03`; the out-of-range ones are where the octal reading used
-    to slip through.
+    The catalogue is four rows now (Ornith, Qwen 4 35B-A3B, and the two Inkling
+    installs), so the in-range padded replies are `01`-`04`; the out-of-range
+    ones are where the octal reading used to slip through.
 
     The repair forces the decimal base rather than refusing a leading zero, and
     that is a measured choice, not a preference: this tree refuses a padded
@@ -128,7 +128,7 @@ class MenuRowPaddingTests(unittest.TestCase):
         return (match.group(1) if match else "", result.stdout + result.stderr)
 
     def test_a_zero_padded_row_installs_the_row_its_digits_name(self) -> None:
-        for padded, plain in (("01", "1"), ("02", "2"), ("03", "3")):
+        for padded, plain in (("01", "1"), ("02", "2"), ("03", "3"), ("04", "4")):
             with self.subTest(reply=padded):
                 want, _ = self.installed(plain + "\n")
                 self.assertTrue(want, f"the plain reply {plain} names no row")
@@ -137,9 +137,9 @@ class MenuRowPaddingTests(unittest.TestCase):
                 self.assertNotIn("value too great for base", output)
 
     def test_a_padded_row_outside_the_list_still_refuses(self) -> None:
-        # Forcing the base is not a pass: 4 and 8 are still not rows (the
-        # catalogue has 3), and 0 is still not a row, padded or not.
-        for reply in ("00", "04", "08"):
+        # Forcing the base is not a pass: 5 and 8 are still not rows (the
+        # catalogue has 4), and 0 is still not a row, padded or not.
+        for reply in ("00", "05", "08"):
             with self.subTest(reply=reply):
                 got, output = self.installed(reply + "\n")
                 self.assertEqual(got, "", output)

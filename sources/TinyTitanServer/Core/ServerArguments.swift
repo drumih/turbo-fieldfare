@@ -69,6 +69,12 @@ public struct ServerArguments: Equatable, Sendable {
     public let catalogOnly: Bool
     /// The explicit `--reasoning` level; nil when the older flags were used.
     public let reasoningLevel: TinyTitanCore.ReasoningLevel?
+    /// Whether the operator chose the reasoning mode (`--reasoning`, `--thinking`
+    /// or `--reasoning-effort`). A model that declares thinking as its card
+    /// default (Qwen 4) uses it only when this is false; an explicit off always
+    /// wins. Environment variables count as a choice because they are the
+    /// operator's configuration, not a model default.
+    public var reasoningExplicit = false
 
     /// lint:allow-long a flag table: one `case` per option plus its
     /// validation. Splitting it into per-group parsers would hide the
@@ -353,6 +359,7 @@ public struct ServerArguments: Equatable, Sendable {
                     "--models-dir cannot be combined with \(conflict.why)")
             }
         }
+        let nativeCeiling = RuntimeLimits.nativeContextCeiling(forModelDirectory: model)
         if ropeScalingMode == .yarn {
             if !maxContextWasSet {
                 maxContext = RuntimeLimits.defaultYaRNContextTokens
@@ -361,8 +368,14 @@ public struct ServerArguments: Equatable, Sendable {
                 throw ServerArgumentError.invalid(
                     "YaRN --max-context must be one of \(Self.supportedYaRNContextRungsHelp)")
             }
+            // A rung at or below the install's own native window is not an
+            // extension; Qwen 4's 1M window makes 1M a native rung.
+            guard maxContext > nativeCeiling else {
+                throw ServerArgumentError.invalid(
+                    "--max-context \(maxContext) is within the model's native "
+                        + "\(nativeCeiling)-token window; use --rope-scaling none")
+            }
         } else {
-            let nativeCeiling = RuntimeLimits.nativeContextCeiling(forModelDirectory: model)
             let allowedNative = RuntimeLimits.supportedNativeContextTokens(ceiling: nativeCeiling)
             guard allowedNative.contains(maxContext) else {
                 throw ServerArgumentError.invalid(
@@ -445,7 +458,8 @@ public struct ServerArguments: Equatable, Sendable {
             idleUnloadSeconds: idleUnloadSeconds,
             modelsDirectory: modelsDirectory,
             catalogOnly: catalogOnly,
-            reasoningLevel: reasoningLevel)
+            reasoningLevel: reasoningLevel,
+            reasoningExplicit: thinkingWasSet || effortWasSet || reasoningLevel != nil)
     }
 }
 
