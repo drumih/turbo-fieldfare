@@ -1102,6 +1102,7 @@ class NgramTable:
         dim: int,
         reuse: Path | None = None,
         sizes: list[int] | None = None,
+        source_count: int | None = None,
     ):
         self.path = out / "ngram_table.bin"
         #: Rows in the finished file: the addressable sum plus tail padding.
@@ -1110,6 +1111,10 @@ class NgramTable:
         #: supply the per-index counts (only the reuse path does that).
         self.data_rows = sum(sizes) if sizes is not None else None
         self.dim = dim
+        #: The checkpoint's `split_ngram_parts`: the table arrives as this many
+        #: row shards, which is not the number of heads in `sizes`. A resumed
+        #: prefix maps by these row shards, not by head blocks.
+        self.source_count = source_count
         self.pending: dict[int, np.ndarray] = {}
         self.next_index = 0
         self.rows = 0
@@ -1200,11 +1205,27 @@ class NgramTable:
         rows = min(rows, self.data_rows)
         index = 0
         consumed = 0
-        for block_rows in self.sizes:
-            if consumed + block_rows > rows:
-                break
-            consumed += block_rows
-            index += 1
+        # The table's source is `split_ngram_parts` equal row shards, while
+        # `sizes` are the per-head addressable counts. Mapping a resumed prefix
+        # by head blocks read a 120M-row prefix as 12 of 16 heads and then
+        # re-wrote the remaining source shards on top, producing a 265M-row
+        # table. When the source count divides the padded total exactly, use
+        # that row width; otherwise keep the old head mapping for the families
+        # whose parts and heads coincide.
+        source_rows = (
+            self.expected_rows // self.source_count
+            if self.source_count and self.expected_rows % self.source_count == 0
+            else None
+        )
+        if source_rows:
+            index = min(rows // source_rows, self.source_count)
+            consumed = index * source_rows
+        else:
+            for block_rows in self.sizes:
+                if consumed + block_rows > rows:
+                    break
+                consumed += block_rows
+                index += 1
         if size != consumed * row_bytes:
             # A torn row, a torn block, or padding the previous run wrote before
             # it was killed: the bytes past the last whole data index are not a
@@ -1216,7 +1237,7 @@ class NgramTable:
         if consumed:
             print(
                 f"  resuming the n-gram table at {consumed} rows "
-                f"({index} of {len(self.sizes)} index blocks)",
+                f"({index} of {self.source_count or len(self.sizes)} index blocks)",
                 flush=True,
             )
 
@@ -1817,7 +1838,12 @@ def main() -> int:
     )
 
     ngram = NgramTable(
-        args.output, padded, constants["ple_head_dim"], reuse, constants["ngram_heads_vocab_sizes"]
+        args.output,
+        padded,
+        constants["ple_head_dim"],
+        reuse,
+        constants["ngram_heads_vocab_sizes"],
+        source_count=text_config.get("split_ngram_parts"),
     )
 
     if reuse is not None:

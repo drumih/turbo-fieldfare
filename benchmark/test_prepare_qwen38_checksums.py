@@ -381,6 +381,30 @@ class PrepareQwen38ChecksumTests(unittest.TestCase):
                 os.environ["TZ"] = saved_tz
             _time.tzset()
 
+    def test_resumed_ngram_prefix_maps_split_parts_not_heads(self) -> None:
+        """A killed run must adopt whole source shards, not head blocks.
+
+        Qwen 4 splits the 160M-row table into 128 equal source shards
+        (1,250,028 rows each), while `ngram_heads_vocab_sizes` has 16 entries.
+        Mapping the prefix by the 16 head counts read a 120M-row prefix as 12
+        of 16 heads and then wrote the remaining 116 source shards on top,
+        producing a 265M-row/68 GB table. The prefix width has to come from
+        `split_ngram_parts`.
+        """
+        with tempfile.TemporaryDirectory(prefix="ngram-adopt-") as directory:
+            out = pathlib.Path(directory)
+            # 128 source shards x 3 rows, dim 1 -> 2 bytes per row.
+            sizes = [24] * 16  # 16 heads x 24 rows = the 384 addressable rows
+            partial = out / "ngram_table.bin.partial"
+            partial.write_bytes(b"\0" * (2 * 3 * 2))  # two whole source shards
+            table = prepare.NgramTable(out, 384, 1, None, sizes, source_count=128)
+            try:
+                self.assertEqual(table.next_index, 2)
+                self.assertEqual(table.rows, 6)
+                self.assertEqual(partial.stat().st_size, 12)
+            finally:
+                table.handle.close()
+
 
 if __name__ == "__main__":
     unittest.main()
