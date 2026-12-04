@@ -18,6 +18,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
     var topP: Double = 0.95
     var prefillEnabled: Bool = true
     var expertPrefetchEnabled: Bool = false
+    var expertPrefetchGuess: AppExpertPrefetchGuess = .fitted
+    var expertPrefetchReadsPerLayer: Int = RuntimeConfiguration.defaultEarlyExpertReadsPerLayer
     var newlineShortcut: AppNewlineShortcut = .return
     var showPromptExamples: Bool = true
     var textSize: AppTextSize = .standard
@@ -45,6 +47,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         case topP
         case prefillEnabled
         case expertPrefetchEnabled
+        case expertPrefetchGuess
+        case expertPrefetchReadsPerLayer
         case newlineShortcut
         case showPromptExamples
         case textSize
@@ -67,6 +71,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
          topP: Double = 0.95,
          prefillEnabled: Bool = true,
          expertPrefetchEnabled: Bool = false,
+         expertPrefetchGuess: AppExpertPrefetchGuess = .fitted,
+         expertPrefetchReadsPerLayer: Int = RuntimeConfiguration.defaultEarlyExpertReadsPerLayer,
          newlineShortcut: AppNewlineShortcut = .return,
          showPromptExamples: Bool = true,
          textSize: AppTextSize = .standard,
@@ -87,6 +93,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         self.topP = topP
         self.prefillEnabled = prefillEnabled
         self.expertPrefetchEnabled = expertPrefetchEnabled
+        self.expertPrefetchGuess = expertPrefetchGuess
+        self.expertPrefetchReadsPerLayer = expertPrefetchReadsPerLayer
         self.newlineShortcut = newlineShortcut
         self.showPromptExamples = showPromptExamples
         self.textSize = textSize
@@ -112,6 +120,11 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         prefillEnabled = try container.decode(Bool.self, forKey: .prefillEnabled)
         expertPrefetchEnabled = container.contains(.expertPrefetchEnabled)
             ? try container.decode(Bool.self, forKey: .expertPrefetchEnabled) : false
+        expertPrefetchGuess = container.contains(.expertPrefetchGuess)
+            ? try container.decode(AppExpertPrefetchGuess.self, forKey: .expertPrefetchGuess) : .fitted
+        expertPrefetchReadsPerLayer = try container.decodeIfPresent(
+            Int.self, forKey: .expertPrefetchReadsPerLayer)
+            ?? RuntimeConfiguration.defaultEarlyExpertReadsPerLayer
         newlineShortcut = try container.decodeIfPresent(
             AppNewlineShortcut.self,
             forKey: .newlineShortcut) ?? .return
@@ -155,6 +168,7 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         (selectedModelPath.map { $0.hasPrefix("/") && !$0.contains("\0") } ?? true)
             && AppContextLengthOption.allCases.contains { $0.tokens == contextTokens }
             && AppRuntimeOptions.allowedSlotCounts.contains(expertCacheSlots)
+            && AppRuntimeOptions.allowedExpertPrefetchReads.contains(expertPrefetchReadsPerLayer)
             && temperature.isFinite && (0...2).contains(temperature)
             && (1...256).contains(topK)
             && topP.isFinite && (0.01...1).contains(topP)

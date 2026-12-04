@@ -26,6 +26,39 @@ import TurboFieldfareDecodeProtocol
         #expect(try !JSONDecoder().decode(DecodeRuntimeOptions.self, from: legacy).expertPrefetchEnabled)
     }
 
+    @Test func expertPrefetchWireDefaultsAndLegacyDecodeAreFittedTwoReads() throws {
+        #expect(DecodeRuntimeOptions().expertPrefetchGuess == "fitted")
+        #expect(DecodeRuntimeOptions().expertPrefetchReadsPerLayer == 2)
+        let legacy = Data("""
+        {"expertCacheSlots":16,"expertCachePolicy":"lfu","prefillEnabled":true,
+         "expertPrefetchEnabled":true,
+         "prefillChunkTokens":128,"rdadvisePolicy":"off","modelVerification":"full-sha256"}
+        """.utf8)
+        let decoded = try JSONDecoder().decode(DecodeRuntimeOptions.self, from: legacy)
+        #expect(decoded.expertPrefetchGuess == "fitted")
+        #expect(decoded.expertPrefetchReadsPerLayer == 2)
+    }
+
+    @Test func outboundRuntimeMappingPreservesExpertPrefetchReads() throws {
+        for reads in AppRuntimeOptions.allowedExpertPrefetchReads {
+            let options = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchReadsPerLayer: reads)
+            let wire = DecodeServiceInferenceClient.decodeRuntimeOptions(options)
+            #expect(wire.expertPrefetchReadsPerLayer == reads)
+            let decoded = try JSONDecoder().decode(DecodeRuntimeOptions.self, from: JSONEncoder().encode(wire))
+            #expect(decoded == wire)
+        }
+    }
+
+    @Test func outboundRuntimeMappingPreservesExpertPrefetchGuess() throws {
+        for guess in AppExpertPrefetchGuess.allCases {
+            let options = AppRuntimeOptions(expertPrefetchEnabled: true, expertPrefetchGuess: guess)
+            let wire = DecodeServiceInferenceClient.decodeRuntimeOptions(options)
+            #expect(wire.expertPrefetchGuess == guess.rawValue)
+            let decoded = try JSONDecoder().decode(DecodeRuntimeOptions.self, from: JSONEncoder().encode(wire))
+            #expect(decoded == wire)
+        }
+    }
+
     @Test func outboundRuntimeMappingPreservesExpertPrefetchChoice() throws {
         for enabled in [false, true] {
             let options = AppRuntimeOptions(expertPrefetchEnabled: enabled)

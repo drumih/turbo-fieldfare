@@ -65,7 +65,9 @@ included for broader design context rather than a line-level claim.
 
 - Maxim Voronin's [PR #187](https://github.com/drumih/turbo-fieldfare/pull/187)
   introduced next-layer router prediction and separately staged expert reads
-  ([implementation](https://github.com/drumih/turbo-fieldfare/commit/b3e82c32)).
+  ([implementation](https://github.com/drumih/turbo-fieldfare/commit/b3e82c32)),
+  and [PR #188](https://github.com/drumih/turbo-fieldfare/pull/188) the fitted
+  correction to that prediction and the code that fits it.
 - [`danveloper/flash-moe`](https://github.com/danveloper/flash-moe),
   [`Anemll/flash-moe`](https://github.com/Anemll/flash-moe), and
   [SwiftLM](https://github.com/SharpAI/SwiftLM) informed Apple-Silicon
