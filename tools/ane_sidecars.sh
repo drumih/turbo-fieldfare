@@ -18,6 +18,10 @@
 #   tools/ane_sidecars.sh --chunk 1024    # the width for the band under 4,096
 #   tools/ane_sidecars.sh --force         # re-export even where one exists
 #   tools/ane_sidecars.sh --verify-only   # no export, just check what is there
+#   tools/ane_sidecars.sh --try-unmeasured qwen4-35b-a3b_4E8R
+#                                         # export a family the ANE has not
+#                                         # been measured on yet (Qwen 4), for
+#                                         # the paired experiment only
 #
 # Exits non-zero if any model it was asked about is still without a verified
 # sidecar, so it can gate an install. Three statuses, the tree's table: 0 every
@@ -39,6 +43,7 @@ CHUNK=4096
 MAX_HISTORY=12288
 FORCE=0
 VERIFY_ONLY=0
+TRY_UNMEASURED=0
 REQUESTED=()
 
 usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -49,6 +54,7 @@ while [ $# -gt 0 ]; do
     --max-history) MAX_HISTORY="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
+    --try-unmeasured) TRY_UNMEASURED=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
     *) REQUESTED+=("$1"); shift ;;
@@ -151,9 +157,15 @@ print(json.load(open('$model/manifest.json'))['arch']['family'])")" || {
   esac
   case "$family" in
     qwen36|qwen3_5_dense) ;;
-    qwen38flash|qwen4flash)
+    qwen38flash)
        echo "== $name: $family — the ANE is measured slower on this model; skipping (export explicitly to re-measure)"
        skipped+=("$name ($family: measured slower)"); continue ;;
+    qwen4flash)
+       if [ "$TRY_UNMEASURED" -eq 0 ]; then
+         echo "== $name: $family — not measured on the ANE yet; skipping (pass --try-unmeasured for the TT-149 experiment)"
+         skipped+=("$name ($family: unmeasured)"); continue
+       fi
+       echo "== $name: $family — exporting for the TT-149 experiment; this sidecar must be renamed if it loses" ;;
     *)
        echo "== $name: $family — the exporter does not build a sidecar for this family; skipping"
        skipped+=("$name ($family)"); continue ;;

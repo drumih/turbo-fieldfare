@@ -102,12 +102,14 @@ and require golden identity (or zero top-1 divergence) before a sidecar ships.
 The export command is:
 
 ```bash
-~/.venvs/coreml-py311/bin/python tools/export_ane_prefill.py \
-  --model models/qwen4-35b-a3b_4E8R --chunk 4096 --max-history 8192
+tools/ane_sidecars.sh --try-unmeasured --max-history 8192 qwen4-35b-a3b_4E8R
 ```
 
-`tools/ane_sidecars.sh` continues to skip `qwen4flash` automatically so an
-unmeasured sidecar cannot be installed by the normal onboarding walk.
+The normal walk skips `qwen4flash` while it is unmeasured so an unverified
+sidecar cannot be installed by the onboarding step. The experiment must be
+paired with the GPU arm and must pass the quality gate before the sidecar stays:
+if it loses, rename the directory to `ane_prefill-rejected` (the runtime selects
+`ane_prefill` when it exists) and record the measurement in the tracker.
 
 ## Vision and video — not implemented
 
