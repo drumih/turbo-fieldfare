@@ -76,7 +76,7 @@ package final class VisionTower {
     package func forward(
         patches: [Float], tokens: Int,
         positionIndices: [Int32], positionWeights: [Float],
-        positionIDs: [Int32]
+        positionIDs: [Int32], segmentLengths: [Int]? = nil
     ) throws -> [Float] {
         guard patches.count == tokens * config.patchElements,
             positionIndices.count == tokens * config.mergeUnit,
@@ -85,6 +85,14 @@ package final class VisionTower {
             tokens % config.mergeUnit == 0
         else {
             throw VisionTowerError.badGeometry("input shapes do not match the tower")
+        }
+        if let segmentLengths {
+            guard segmentLengths.allSatisfy({ $0 > 0 }),
+                segmentLengths.reduce(0, +) == tokens
+            else {
+                throw VisionTowerError.badGeometry(
+                    "attention segments do not cover the token sequence")
+            }
         }
         var hidden = VisionMath.linear(
             patches, rows: tokens, columns: config.patchElements,
@@ -104,7 +112,9 @@ package final class VisionTower {
                 normed, rows: tokens, columns: config.hiddenSize,
                 weight: block.qkvWeight, out: config.hiddenSize * 3,
                 bias: block.qkvBias)
-            let attention = attention(qkv, tokens: tokens, positionIDs: positionIDs)
+            let attention = attention(
+                qkv, tokens: tokens, positionIDs: positionIDs,
+                segmentLengths: segmentLengths)
             let projected = VisionMath.linear(
                 attention, rows: tokens, columns: config.hiddenSize,
                 weight: block.projWeight, out: config.hiddenSize, bias: block.projBias)
@@ -166,7 +176,8 @@ package final class VisionTower {
     }
 
     private func attention(
-        _ qkv: [Float], tokens: Int, positionIDs: [Int32]
+        _ qkv: [Float], tokens: Int, positionIDs: [Int32],
+        segmentLengths: [Int]?
     ) -> [Float] {
         let hidden = config.hiddenSize
         let headDim = config.headDim
@@ -188,19 +199,36 @@ package final class VisionTower {
             VisionMath.applyAxialRoPE(
                 q: &q, k: &k, tokens: tokens, headDim: headDim,
                 positionIDs: positionIDs, theta: config.ropeTheta)
-            var scores = VisionMath.multiplyABt(
-                q, k, rows: tokens, inner: headDim, columns: tokens)
-            for token in 0..<tokens {
-                let base = token * tokens
-                for column in 0..<tokens { scores[base + column] *= scale }
-                VisionMath.softmaxInPlace(&scores, offset: base, count: tokens)
-            }
-            let output = VisionMath.multiply(
-                scores, v, rows: tokens, inner: tokens, columns: headDim)
-            for token in 0..<tokens {
-                let source = token * headDim
-                let target = token * hidden + head * headDim
-                for dim in 0..<headDim { result[target + dim] = output[source + dim] }
+            // Video attention is per frame (`cu_seqlens` splits the packed
+            // sequence); an image is one segment.
+            var start = 0
+            for length in segmentLengths ?? [tokens] {
+                let end = start + length
+                var scores = [Float](repeating: 0, count: length * length)
+                for row in start..<end {
+                    let rowBase = (row - start) * length
+                    for column in start..<end {
+                        var sum: Float = 0
+                        for dim in 0..<headDim {
+                            sum += q[row * headDim + dim] * k[column * headDim + dim]
+                        }
+                        scores[rowBase + column - start] = sum * scale
+                    }
+                    VisionMath.softmaxInPlace(&scores, offset: rowBase, count: length)
+                }
+                for row in start..<end {
+                    let rowBase = (row - start) * length
+                    for dim in 0..<headDim {
+                        var sum: Float = 0
+                        for column in start..<end {
+                            sum +=
+                                scores[rowBase + column - start]
+                                * v[column * headDim + dim]
+                        }
+                        result[row * hidden + head * headDim + dim] = sum
+                    }
+                }
+                start = end
             }
         }
         return result
