@@ -621,7 +621,7 @@ install_one() {
         fi
         echo "installing $name -> models/$dir"
         "$BIN" --input-snapshot "$snap" \
-            --model-id "$model_id" --output "$MODELS/$dir" || return 1
+            --model-id "$model_id" --output "$MODELS/$dir" --share-ngram-table || return 1
         log_install_outputs "$MODELS/$dir" "$checksum_log" "$dir"
         ;;
       unsupported)
