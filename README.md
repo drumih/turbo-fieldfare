@@ -54,12 +54,15 @@ Measured on a base 8-core M3 MacBook Pro with 24 GB (`--ram-budget 14G`, 256 gre
 | Inkling 2 Mini 26B-A5B | UD-Q4_K_XL (Unsloth) | `--ram-budget 14G --max-context 16384 --kv-bits 4` (100 slots) | **12.9 tok/s** | 72% (2.1) | 5.6% |
 | Inkling 2 Mini 26B-A5B | Original (NVFP4/MXFP8) | `--ram-budget 14G --max-context 16384 --kv-bits 4` (84 slots) | **9.1 tok/s** | 72% (2.1) | 5.6% |
 
-**Qwen 4 35B-A3B (post-7.5, TT-149):** 4-bit routed experts / 8-bit rest /
-fp16 n-gram table, text-only, qualified on this M3: **8.4 tok/s** at
-`--ram-budget 12G --max-context 262144 --kv-bits 8` (64 slots); native 1M
-loads at a measured **12.59G floor** with 4-bit KV (7.4 tok/s); the ANE prefill
-sidecar is a no-go (runtime output-backing failure). Golden and
-`api-feature-check` 10/10 pass.
+**Qwen 4 35B-A3B (post-7.5, TT-149/TT-150):** the shipped recipe is now
+4-bit routed experts / **bf16 rest** / fp16 n-gram table. Image input is live
+(native ViT, image decode/resize, embedding injection, OpenAI/Anthropic/
+Responses image parts; `api-feature-check --media` 11/11); video is still open. The
+4E-16R build measures **6.21 tok/s** at
+`--ram-budget 12G --max-context 262144 --kv-bits 8` (40 slots), with a
+**15.06G** 1M floor at 4-bit KV; its golden is byte-identical on re-check and
+`api-feature-check` is **11/11**, including image input. The ANE prefill sidecar is faster but produces a
+different greedy continuation, so it is rejected on quality, not shipped.
 
 ### 6.x results
 

@@ -307,10 +307,10 @@ CATALOGUE=(
   # then repacked; the snapshot is kept only until the install exists.
   "ornith15|ornith-1.5_35B_A3B_4Bit|4|convert_qwen35moe|ornith15"
   # Qwen 4 35B-A3B (TT-149): the Flash-lineage 35B at routed experts 4-bit /
-  # rest 8-bit / fp16 n-gram table, converted by tools/prepare_qwen38.py
-  # (--model qwen4-35b --bits 4 --rest-8bit; ~114 GB fetched, ~41 GB of that
-  # the fp16 n-gram table), then repacked to model id qwen4-35b-a3b-4e8r.
-  "qwen4-35b|qwen4-35b-a3b_4E8R|4|convert_qwen4flash|qwen4-35b"
+  # bf16 rest / fp16 n-gram table, converted by tools/prepare_qwen38.py
+  # (--model qwen4-35b --bits 4 --rest-bf16; ~114 GB fetched, ~41 GB of that
+  # the fp16 n-gram table), then repacked to model id qwen4-35b-a3b-4e16r.
+  "qwen4-35b|qwen4-35b-a3b_4E16R|4|convert_qwen4flash|qwen4-35b"
   # Inkling 2 Mini: streamed directly from Hugging Face into .ssdai by
   # TinyTitanRepack without a Python converter or intermediate staging.
   "inkling-q4-k-xl-unsloth|inkling-2-mini_GGUF-Q4|4|repack"
@@ -364,7 +364,7 @@ What a run costs
 Coverage
 
   Ornith 1.5 35B-A3B        4-bit
-  Qwen 4 35B-A3B 4E-8R      routed experts 4-bit, rest 8-bit (fp16 n-gram table)
+  Qwen 4 35B-A3B 4E-16R      routed experts 4-bit, rest bf16 (fp16 n-gram table)
   Inkling 2 Mini / UD-Q4_K_XL (Unsloth) 4-bit (streams directly via TinyTitanRepack)
   Inkling 2 Mini (NVFP4)    4-bit (streams directly via TinyTitanRepack)
 
@@ -383,7 +383,7 @@ Sources
                       shards are deleted as they convert, so the full
                       checkpoint is never staged.
   convert_qwen4flash  tools/prepare_qwen38.py --model qwen4-35b --bits 4
-                      --rest-8bit: the Qwen 4 35B-A3B bf16 release, routed
+                      --rest-bf16: the Qwen 4 35B-A3B bf16 release, routed
                       experts at 4-bit and every other quantised family at
                       8-bit, the n-gram table passthrough at fp16 (about a
                       114 GB fetch), then repacked.
@@ -603,19 +603,19 @@ install_one() {
       convert_qwen4flash)
         # The Qwen 4 release's own bf16, quantized one shard at a time by
         # tools/prepare_qwen38.py: routed experts at --bits, every other
-        # quantised family at 8 (--rest-8bit), the n-gram table passthrough at
+        # quantised family at the checkpoint's bf16 (--rest-bf16), the n-gram table at
         # fp16. Then repacked; the snapshot is kept until the install exists.
         [[ -x "$BIN" ]] || { echo "build TinyTitanRepack first: swift build -c release" >&2; return 1; }
         local preset="${preset_field:?catalogue row has no converter preset}" model_id
         case "$preset" in
-          qwen4-35b) model_id="qwen4-35b-a3b-4e8r" ;;
+          qwen4-35b) model_id="qwen4-35b-a3b-4e16r" ;;
           *) echo "unknown Flash preset: $preset" >&2; return 2 ;;
         esac
         local snap="$WORK/${preset}-affine-${width}bit"
         if [[ ! -f "$snap/model.safetensors.index.json" ]]; then
           echo "downloading and converting $preset (~114 GB fetch) -> $snap"
           "$python" "$ROOT/tools/prepare_qwen38.py" --model "$preset" --bits "$width" \
-              --rest-8bit --fetch-workers 4 --output "$snap" \
+              --rest-bf16 --fetch-workers 4 --output "$snap" \
               --work "$WORK/${preset}-shards" \
               --checksum-log "$checksum_log" || return 1
         fi

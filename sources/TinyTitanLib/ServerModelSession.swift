@@ -88,6 +88,9 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
     var freeSlots: [Int]
     var slotWaiters: [SuspensionSlot] = []
     let prefillConfig: PrefillRuntimeConfig
+    /// The install's vision encoder, bound to its directory. Nil when the
+    /// plugin has no tower, in which case image content is refused by name.
+    let encodeImage: (@Sendable (Data) throws -> EncodedMedia)?
     // Long prompts are prefilled chunk by chunk — small enough to keep expert
     // reads tight.
     package nonisolated let prefillChunkTokens: Int
@@ -177,6 +180,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         makeWarmup: @escaping @Sendable (any EngineModel, Int?) -> EngineExpertWarmup?,
         scratches: [RawCompletionScratch],
         prefillConfig: PrefillRuntimeConfig,
+        encodeImage: (@Sendable (Data) throws -> EncodedMedia)? = nil,
         expertCacheSlots: Int,
         slots: Int,
         maxContext: Int,
@@ -206,6 +210,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         self.slots = max(1, slots)
         self.freeSlots = Array(0..<max(1, slots))
         self.prefillConfig = prefillConfig
+        self.encodeImage = encodeImage
         self.prefillChunkTokens = prefillConfig.chunkTokens
         self.expertCacheSlots = expertCacheSlots
         self.maxContext = maxContext

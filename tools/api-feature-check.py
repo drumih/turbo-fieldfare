@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The API-parity check: every served model supports the whole API but vision.
+"""The API-parity check: every served model supports the whole API, and a
+route with a vision sidecar also supports image input (`--media`).
 
 Runs against a TinyTitanServer the operator already started on 127.0.0.1 (it
 never starts, stops or installs a model) and prints PASS/FAIL with evidence for
@@ -27,6 +28,11 @@ import urllib.request
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
 parser.add_argument("--port", type=int, default=8080)
 parser.add_argument("--model", help="model id to send; default: the first /v1/models row")
+parser.add_argument(
+    "--media",
+    action="store_true",
+    help="add the image-input row (run it for a route whose install has the vision sidecar)",
+)
 options = parser.parse_args()
 ROOT = f"http://127.0.0.1:{options.port}"
 with urllib.request.urlopen(ROOT + "/v1/models", timeout=30) as listing:
@@ -102,6 +108,39 @@ def check(name, fn):
 
 base = {"model": MODEL, "temperature": 0, "max_tokens": 400}
 chat = "/v1/chat/completions"
+# A 64×64 solid red PNG: the image row's answer is deterministic and wrong
+# text from a text-only path is easy to see.
+RED_IMAGE = (
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4nO3PAQkAAAyEwO9feoshgnAB"
+    "dLep8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEF"
+    "DcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3IPanc8OLDQitxAAAAAElF"
+    "TkSuQmCC"
+)
+
+
+def image():
+    data = request(
+        chat,
+        {
+            **base,
+            "max_tokens": 40,
+            "reasoning_effort": "off",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What colour is this image? One word."},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": "data:image/png;base64," + RED_IMAGE},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+    text = data["choices"][0]["message"]["content"] or ""
+    return "red" in text.lower(), repr(text[:80])
 
 
 def plain():
@@ -334,7 +373,7 @@ for name, fn in [
     ("thinking", thinking),
     ("Anthropic messages + tools (stream)", anthropic_tools),
     ("Responses + tools", responses_tools),
-]:
+] + ([("image input", image)] if options.media else []):
     check(name, fn)
 passed = sum(ok for _, ok in results)
 print(f"SUMMARY {MODEL}: {passed}/{len(results)} passed")

@@ -114,6 +114,11 @@ package struct ValidatedChatRequest: Sendable {
     package let renderedPromptIDs: [Int32]?
     /// Stream the prompt's reading progress before the first token.
     package let returnProgress: Bool
+    /// Decoded images in prompt order, one per `<|image_pad|>` marker in
+    /// `messages`. Empty for a text-only request.
+    package let images: [Data]
+    /// Decoded videos in prompt order, one per `<|video_pad|>` marker.
+    package let videos: [Data]
 
     package init(
         messages: [GFTokenizer.Message],
@@ -130,7 +135,9 @@ package struct ValidatedChatRequest: Sendable {
         reasoning: RequestReasoning? = nil,
         jsonSchema: JSONSchemaNode? = nil,
         renderedPromptIDs: [Int32]? = nil,
-        returnProgress: Bool = false
+        returnProgress: Bool = false,
+        images: [Data] = [],
+        videos: [Data] = []
     ) {
         self.messages = messages
         self.tools = tools
@@ -147,6 +154,8 @@ package struct ValidatedChatRequest: Sendable {
         self.jsonSchema = jsonSchema
         self.renderedPromptIDs = renderedPromptIDs
         self.returnProgress = returnProgress
+        self.images = images
+        self.videos = videos
     }
 
     /// Every derived request is built through here.
@@ -180,7 +189,9 @@ package struct ValidatedChatRequest: Sendable {
             reasoning: reasoning,
             jsonSchema: jsonSchema,
             renderedPromptIDs: renderedPromptIDs,
-            returnProgress: returnProgress)
+            returnProgress: returnProgress,
+            images: images,
+            videos: videos)
     }
 
     /// The same request with its generation config replaced.

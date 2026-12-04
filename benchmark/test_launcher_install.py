@@ -65,8 +65,8 @@ CANONICAL = {
 # Single-width (4-bit only) models: their directory is their stem directly.
 SINGLE_WIDTH_MODELS = {
     "qwen4-35b": (
-        "Qwen 4 35B-A3B 4E-8R",
-        "qwen4-35b-a3b_4E8R",
+        "Qwen 4 35B-A3B 4E-16R",
+        "qwen4-35b-a3b_4E16R",
         "qwen4-35b",
     ),
     "inkling-q4-k-xl-unsloth": (
@@ -331,7 +331,7 @@ class MissingOffersTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="missing-") as directory:
             root = pathlib.Path(directory)
             (root / "ornith-1.5_35B_A3B_4Bit").mkdir()
-            (root / "qwen4-35b-a3b_4E8R").mkdir()
+            (root / "qwen4-35b-a3b_4E16R").mkdir()
             (root / "inkling-2-mini_NVFP4").mkdir()
             rows = self.offers(root)
         offered = {(row[0], row[1]) for row in rows}

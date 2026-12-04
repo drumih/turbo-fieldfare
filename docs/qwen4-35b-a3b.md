@@ -1,18 +1,25 @@
 # Qwen 4 35B-A3B — plugin, reasoning, and context record
 
-Status: **qualified text route on this M3** (TT-149). The plugin, conversion,
-install, golden baseline, API matrix and 12G measurements are done; vision and
-video remain **not implemented** — see the last section.
+Status: **qualified on the 4E-16R recipe** (TT-149, TT-150): install, golden and
+API matrix pass, and image input is live. Video is **not implemented** (video
+parts are refused with a precise error).
 
-Measured on the installed `models/qwen4-35b-a3b_4E8R` (61.2 GB, 49 hashed
-files, receipt verified):
+Measured on `models/qwen4-35b-a3b_4E16R` (64.77 GB, 49 hashed files, receipt
+verified; routed experts 4-bit, 351 dense tensors promoted to bf16, fp16
+n-gram table):
 
 | Gate | Result |
 | --- | --- |
-| Golden | `benchmark/golden/qwen4-35b-a3b-4e8r.txt` (96 greedy tokens), re-check byte-identical |
-| api-feature-check | **10/10** (plain, stream, tools, streamed tools, follow-up, stop, JSON schema, thinking, Anthropic tools, Responses tools) |
-| 12G / 256K | **8.39 tok/s** decode, `ram target=12.00G cache=4.22G slots=64 kv=3.44G resident=3.30G estimate=10.96G` |
-| 1M native | loads and generates; 4-bit KV floor **12.59G** (3.30 resident + 8.77 KV + 0.53 eight-slot cache); 7.4 tok/s; the 12G target is 0.59G below the floor, announced by the `ram warning` line |
+| Golden | `benchmark/golden/qwen4-35b-a3b-4e16r.txt` (96 greedy tokens, SHA-256 `d245d782…`), re-check byte-identical |
+| api-feature-check | **11/11** including the live image row (`--media`: a red PNG answered "Red"); the other ten are plain, stream, tools, streamed tools, follow-up, stop, JSON schema, thinking, Anthropic tools, Responses tools |
+| 12G / 256K | **6.21 tok/s** decode (256 tokens), `ram target=12.00G cache=2.64G slots=40 kv=3.44G resident=5.76G estimate=11.84G` |
+| 1M native | loads and generates at 4-bit KV; floor **15.06G** (5.76 resident + 8.77 KV + 0.53 eight-slot cache), so the 12G target is 3.06G below the floor and the `ram warning` line says so |
+
+The 4E-8R predecessor measured **8.39 tok/s** at 12G/256K with a 12.59G 1M
+floor. The bf16 rest costs about **2.5 GB of resident weights** (2.8 → 5.3 GB
+`model_weights.bin`) and shrinks the expert cache from 64 to 40 slots at the
+same budget; that is the quality-for-speed trade the recipe change made, not a
+regression in the engine.
 
 ## Checkpoint and geometry
 
@@ -32,24 +39,47 @@ current `main` in its README only; every weight, config and index hash is
 identical (checked 2026-12-04), so the pin still names the published bytes.
 
 The checkpoint is a vision-language wrapper (`model_type: qwen4_moe`,
-`language_model_only: false`) with a 27-layer ViT. The converter deliberately
-repacks the text model only; the vision tower is not in the install.
+`language_model_only: false`) with a 27-layer ViT. The converter repacks the
+text model only; the vision tower's 333 tensors are extracted separately into
+`vision/` by `tools/extract_qwen4_vision.py`. That directory is not covered by
+the text receipt (the verifier warns it is unattested), which is deliberate:
+adding it must not change a text install's attested manifest.
 
 ## Quantization recipe
 
-`tools/prepare_qwen38.py --model qwen4-35b --bits 4 --rest-8bit`:
+`tools/prepare_qwen38.py --model qwen4-35b --bits 4 --rest-bf16`:
 
 - routed experts **4-bit**;
-- attention, GDN, hyper-connections, PLE, indexer and shared experts **8-bit**;
-- embedding, LM head and router 8-bit;
-- norms and conv1d stay bf16, and the converter's measured promotion list
-  (router, shared-expert gate, write gate, GDN a/b, PLE key, indexer q/k) stays
-  bf16;
-- the n-gram table is the checkpoint's own **fp16** data, never quantized.
+- every other weight — attention, GDN, hyper-connections, PLE, indexer, shared
+  experts, embedding, LM head and router — at the checkpoint's own **bf16**;
+- the n-gram table is the checkpoint's own **fp16** data, never quantized,
+  hardlinked from the predecessor install with `--reuse-ngram-table` so the
+  41 GB table is not fetched or stored twice.
 
-The `--rest-8bit` exceptions are the policy, not drift: quantizing a ranking
-tensor or a one-row gate at group 64 is a quality loss the 8-bit row does not
-buy back.
+A bf16 tensor inside a quantized slot is recorded in the manifest's `promoted`
+list rather than as a width: a width is a packing and bf16 has none. The plugin
+probes that list, so the superseded 8-bit-rest install does not resolve as this
+route. The cost is resident memory — the converter's own note puts it at about
++6 GB against the 8-bit build — so 12G/1M is re-measured rather than carried
+over; the request that moved the recipe accepted that trade.
+
+
+## Tokenizer: compat vs the reference tiktoken implementation
+
+Measured 2026-12-04 on the same 6,000-token sample:
+
+| | Reference (`Qwen4Tokenizer` + tiktoken) | Compat (`tokenizer.json`) |
+| --- | ---: | ---: |
+| Raw-text token IDs | 6,001 | 6,001 (identical sequence) |
+| Encode time | 3.4 ms | 10.9 ms |
+
+The 7.5 ms difference is below 0.01% of a 6,000-token prefill (151.8 s on the
+ANE, 194.8 s on the GPU) and has no effect on decode, so the runtime keeps the
+compat tokenizer. The reference's ID-level control-token distinction is already
+covered on our side by the added special tokens and the ChatML marker handling;
+the API tool matrix and golden are the evidence. A future tokenizer parity issue
+should revisit this measurement rather than swap the tokenizer for speed.
+
 
 ## Reasoning control
 
@@ -78,17 +108,16 @@ resident weights before deriving expert slots. At 1,048,576 tokens:
 
 | Storage | Bytes |
 | --- | ---: |
-| KV, 4-bit affine (10 full layers, K+V) | ~6.4 GB |
-| KV, 8-bit affine | ~11.5 GB |
-| QSA indexer (raw + pooled + scores + selection) | ~3.2 GB |
+| KV, 4-bit affine (10 full layers, K+V) | 8.77 GB |
+| QSA indexer (raw + pooled + scores + selection) | included in the KV figure |
 
-So a 12 GiB process target cannot hold 1M context plus useful expert cache:
-the cache is forced to its eight-slot floor and the warning line says the
-target is below the floor. The practical 12G window is in the 256K range; 1M is
-a capability for a larger budget, and the measurement belongs in the registry
-qualification once the install exists. A future saving is the indexer's raw-key
-ring (only the tail block is needed after pooling, ~2.5 GB at 1M), but it
-changes the indexer's snapshot contract and is not part of this change.
+On 4E-16R the measured 1M plan is
+`resident_floor=5.76G kv=8.77G cache=0.53G estimate=15.06G`: the process loads
+and generates, but 12G is 3.06G below the floor, and the warning line says so.
+The practical 12G window is in the 256K range (40 slots, 11.84G estimate); 1M
+is a capability for a larger budget. A future saving is the indexer's raw-key
+ring (only the tail block is needed after pooling), but it changes the
+indexer's snapshot contract and is not part of this change.
 
 ## Neural Engine (prefill)
 
@@ -111,10 +140,10 @@ and require golden identity (or zero top-1 divergence) before a sidecar ships.
 The export command is:
 
 ```bash
-tools/ane_sidecars.sh --try-unmeasured --max-history 4096 qwen4-35b-a3b_4E8R
+tools/ane_sidecars.sh --try-unmeasured --max-history 4096 qwen4-35b-a3b_4E16R
 ```
 
-**Measured 2026-12-04: no-go on quality, despite a speed win.** The exporter
+**Measured 2026-12-04 on 4E-8R: no-go on quality, despite a speed win.** The sidecar belonged to the superseded 8-bit-rest install and was removed with it; it has not been re-exported for 4E-16R. The exporter
 produced a 4096-token sidecar for all ten full-attention layers
 (`aneCompileVerified`, `selectionFolded` true); the NumPy verifier accepted it,
 including the folded QSA mask. The bridge initially failed on the split tail —
@@ -140,25 +169,38 @@ paired with the GPU arm and must pass the quality gate before the sidecar stays:
 if it loses, rename the directory to `ane_prefill-rejected` (the runtime selects
 `ane_prefill` when it exists) and record the measurement in the tracker.
 
-## Vision and video — not implemented
+## Vision and video — image input live, video not implemented
 
-The model supports image/video input upstream, but this runtime does not yet:
+The model supports image/video input upstream. The tower's 333 `model.visual.*`
+tensors are extracted into `vision/` (0.89 GB) by
+`tools/extract_qwen4_vision.py`, and the native Swift core in
+`sources/TinyTitanCore/Vision/` is reference-exact:
 
-- the converter/repack excludes `model.visual.*` (`RepackPlanner` treats vision
-  names as multimodal and drops them), so the install has no tower weights;
-- the server's content model is text-only (`OpenAIMessageContent.textValue`
-  refuses non-text parts);
-- there is no image/video preprocessing, ViT graph, spatial merge, or
-  embedding-injection path in the engine;
-- `tools/export_ane_prefill.py` covers the text attention block only.
+| Piece | State |
+| --- | --- |
+| 27-block ViT (patch 16, temporal 2, merge 2, 4608→2048) | max \|diff\| 0.0046 / mean 0.00032 vs Transformers 5.26 |
+| Patch layout `[merge_row, merge_col, merge_i, merge_j, channel, temporal, patch_h, patch_w]` | exact vs `Qwen2VLImageProcessor` float32 |
+| Bilinear position-table taps and block-major (h, w) rotary positions | exact vs the exported reference |
+| Image decode + `smart_resize` + PIL bicubic | max \|diff\| **0.0** vs the PIL processor on a 300×200 PNG |
+| Plugin encoder (image → 70×2048 rows) | max \|diff\| 0.00462 / mean 0.00032 vs the reference pooler |
 
-Enabling it is a separate engine program, not a manifest switch: retain the
-vision tensors in the install, implement the 27-layer ViT (patch 16, temporal 2,
-spatial merge 2, out 2048) and its position interpolation, add image/video decode
-and preprocessing, expand the prompt's `<|image_pad|>` placeholders to the
-merged token count, inject the projected embeddings at those positions, and test
-image/video against the reference. `docs/plan-qwen4-vision.md` is the phased
-plan; TT-148 tracks the capability and this route does not claim it.
+The serving path is wired:
+
+- OpenAI chat `image_url`, Anthropic `image` blocks and Responses
+  `input_image` are decoded (base64 `data:` URLs; remote URLs are not fetched)
+  and the marker text tokenizes to the three control ids;
+- each `<|image_pad|>` expands to the tower's merged token count, and
+  `PrefillRuntimeConfig.mediaEmbeddings` carries **multiple** blocks; the runner
+  blits their FP16 rows over the embedding rows per chunk;
+- a media prompt neither resumes from nor publishes to the text-keyed prompt
+  cache.
+
+The live gate passed on 2026-12-04: `api-feature-check.py --media` answered the
+red 64×64 PNG with "Red" (8.0 s including the tower). Not yet implemented:
+video (parts are refused with a precise error) and a Metal/ANE tower (the
+release build's CPU path is fast enough for a small image but not a serving
+target for large ones).
+`docs/plan-qwen4-vision.md` is the phased plan; TT-148 tracks the capability.
 
 ## Verification
 

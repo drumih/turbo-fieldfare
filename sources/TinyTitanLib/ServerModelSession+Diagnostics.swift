@@ -23,7 +23,13 @@ extension ServerModelSession {
         result: RawDecodeResult,
         stopStringFiltered: Bool
     ) {
-        if mtpDecoder != nil {
+        if !cacheRequest.images.isEmpty || !cacheRequest.videos.isEmpty {
+            // The key is the text, the KV is the image: publishing it would let
+            // a later text request resume a prefix whose rows are image
+            // embeddings.
+            promptCache.invalidate()
+            activePromptCacheEntryID = nil
+        } else if mtpDecoder != nil {
             // Native MTP keeps a second KV stream. Until both states are
             // persisted atomically, do not publish target-only cache entries.
             promptCache.invalidate()

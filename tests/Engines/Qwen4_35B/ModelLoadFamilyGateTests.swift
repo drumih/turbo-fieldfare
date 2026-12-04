@@ -18,7 +18,7 @@ struct ModelLoadFamilyGateTests {
         }
         let manifest: [String: Any] = [
             "magic": "SSDAI", "versionMajor": 1, "versionMinor": 0,
-            "flags": [String: Bool](), "modelID": "qwen4-35b-a3b-4e8r",
+            "flags": [String: Bool](), "modelID": "qwen4-35b-a3b-4e16r",
             "arch": [
                 "hiddenSize": 2048, "ffnIntermediate": 512, "moeIntermediateSize": 512,
                 "numHeads": 16, "numKVHeads": 2, "numFullKVHeads": 2,

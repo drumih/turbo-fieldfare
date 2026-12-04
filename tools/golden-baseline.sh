@@ -364,7 +364,7 @@ PY
 for t in "${targets[@]+"${targets[@]}"}"; do
   case "$t" in
     4|ornith-4) dir="ornith-1.5_35B_A3B_4Bit"; file="ornith-1.5-35b-a3b-4bit.txt"; q=4 ;;
-    qwen4|qwen4-4e8r) dir="qwen4-35b-a3b_4E8R"; file="qwen4-35b-a3b-4e8r.txt"; q=4 ;;
+    qwen4|qwen4-4e16r) dir="qwen4-35b-a3b_4E16R"; file="qwen4-35b-a3b-4e16r.txt"; q=4 ;;
     inkling-q4-k-xl-unsloth|inkling2-q4|inkling2-gguf-q4) dir="inkling-2-mini_GGUF-Q4"; file="inkling-2-mini-gguf-q4.txt"; q=4 ;;
     inkling2mini|inkling2-nvfp4) dir="inkling-2-mini_NVFP4"; file="inkling-2-mini-nvfp4.txt"; q=4 ;;
     *) echo "unknown target: $t (ornith-4, qwen4, inkling2-gguf-q4, inkling2-nvfp4)" >&2

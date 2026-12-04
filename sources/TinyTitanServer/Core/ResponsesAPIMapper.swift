@@ -52,6 +52,70 @@ public enum ResponsesAPIMapper {
         }
     }
 
+    /// The same content as chat parts, so `input_image` reaches the vision
+    /// path. `messageText` stays the text-only reader for system guidance and
+    /// assistant output, where an image has no meaning.
+    package static func messageContent(
+        _ content: JSONValue?, param: String = "input"
+    ) throws -> OpenAIMessageContent {
+        guard let content else { return .text("") }
+        if case .string(let text) = content { return .text(text) }
+        guard case .array(let parts) = content else {
+            throw ServerRequestError.invalid(
+                message: "content must be a string or an array of parts",
+                param: param, code: "invalid_value")
+        }
+        var out: [OpenAITextPart] = []
+        for part in parts {
+            guard case .object(let dict) = part,
+                case .string(let type)? = dict["type"]
+            else {
+                throw ServerRequestError.invalid(
+                    message: "content parts must be objects with a type",
+                    param: param, code: "invalid_value")
+            }
+            switch type {
+            case "input_text", "output_text":
+                if case .string(let text)? = dict["text"] {
+                    out.append(OpenAITextPart(type: "text", text: text))
+                }
+            case "refusal":
+                if case .string(let text)? = dict["refusal"] {
+                    out.append(OpenAITextPart(type: "text", text: text))
+                }
+            case "input_image":
+                let url: String
+                switch dict["image_url"] {
+                case .string(let value)?:
+                    url = value
+                case .object(let object)?:
+                    guard case .string(let value)? = object["url"] else {
+                        throw ServerRequestError.invalid(
+                            message: "input_image requires image_url.url",
+                            param: param, code: "invalid_value")
+                    }
+                    url = value
+                default:
+                    throw ServerRequestError.invalid(
+                        message: "input_image requires image_url",
+                        param: param, code: "invalid_value")
+                }
+                out.append(
+                    OpenAITextPart(
+                        type: "image_url", imageURL: OpenAIImageURL(url: url)))
+            case "input_file", "input_audio":
+                throw ServerRequestError.invalid(
+                    message: "\(type) parts are not supported",
+                    param: param, code: "unsupported_content")
+            default:
+                throw ServerRequestError.invalid(
+                    message: "unsupported content part type \(type)",
+                    param: param, code: "unsupported_content")
+            }
+        }
+        return .parts(out)
+    }
+
     /// This surface's `text.format`, reshaped into the Chat Completions
     /// `response_format` spelling the one validator parses.
     ///
@@ -197,13 +261,14 @@ public enum ResponsesAPIMapper {
             switch kind {
             case "message":
                 let role = item.role ?? "user"
-                let text = try messageText(item.content)
                 if role == "system" || role == "developer" {
+                    let text = try messageText(item.content)
                     if !text.isEmpty { systemParts.append(text) }
                 } else {
                     messages.append(
                         OpenAIChatMessage(
-                            role: role, content: .text(text),
+                            role: role,
+                            content: try messageContent(item.content),
                             toolCalls: nil, toolCallID: nil, name: nil))
                 }
             case "function_call":

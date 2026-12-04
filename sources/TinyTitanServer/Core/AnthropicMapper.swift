@@ -5,16 +5,16 @@ import TinyTitanCore
 // The Anthropic Messages request mapping onto the chat request.
 //
 // Split out of `AnthropicModels.swift` (2026-09-28) under the 500-line-per-file
-// rule (Task 8 of the cleanup runbook) as pure code motion; the mapper's two
-// `private` error helpers moved with it.
+// rule (Task 8 of the cleanup runbook) as pure code motion; the media helpers
+// live in `AnthropicMapper+Media.swift` and share these two error builders.
 // MARK: - Messages -> chat mapping
 
 public enum AnthropicMapper {
-    private static func invalid(_ message: String, _ param: String) -> ServerRequestError {
+    static func invalid(_ message: String, _ param: String) -> ServerRequestError {
         .invalid(message: message, param: param, code: "invalid_value")
     }
 
-    private static func unsupported(_ message: String, _ param: String) -> ServerRequestError {
+    static func unsupported(_ message: String, _ param: String) -> ServerRequestError {
         .invalid(message: message, param: param, code: "unsupported_value")
     }
 
@@ -89,6 +89,8 @@ public enum AnthropicMapper {
             ]
         case .array(let blocks):
             var text: [String] = []
+            var contentParts: [OpenAITextPart] = []
+            var hasImage = false
             var toolCalls: [OpenAIToolCall] = []
             var toolResults: [OpenAIChatMessage] = []
             for (blockIndex, block) in blocks.enumerated() {
@@ -102,6 +104,13 @@ public enum AnthropicMapper {
                         throw invalid("text block requires text", blockParam)
                     }
                     text.append(value)
+                    contentParts.append(OpenAITextPart(type: "text", text: value))
+                case "image":
+                    guard message.role == "user" else {
+                        throw invalid("image blocks belong to user messages", blockParam)
+                    }
+                    contentParts.append(try imagePart(dict, param: blockParam))
+                    hasImage = true
                 case "tool_use":
                     guard message.role == "assistant" else {
                         throw invalid("tool_use blocks belong to assistant messages", blockParam)
@@ -135,7 +144,7 @@ public enum AnthropicMapper {
                     // Replayed thoughts from an earlier turn. TinyTitan never
                     // renders a model's prior thinking into its prompt.
                     continue
-                case "image", "document", "search_result", "server_tool_use",
+                case "document", "search_result", "server_tool_use",
                     "web_search_tool_result", "container_upload":
                     throw unsupported(
                         "\(type) blocks are not supported; this server is text-only", blockParam)
@@ -152,6 +161,12 @@ public enum AnthropicMapper {
                         content: joined.isEmpty && !toolCalls.isEmpty ? nil : .text(joined),
                         toolCalls: toolCalls.isEmpty ? nil : toolCalls,
                         toolCallID: nil, name: nil))
+            } else if hasImage {
+                out.append(
+                    OpenAIChatMessage(
+                        role: "user",
+                        content: .parts(mergingText(contentParts)),
+                        toolCalls: nil, toolCallID: nil, name: nil))
             } else if !text.isEmpty || toolResults.isEmpty {
                 out.append(
                     OpenAIChatMessage(

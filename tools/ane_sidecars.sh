@@ -18,7 +18,7 @@
 #   tools/ane_sidecars.sh --chunk 1024    # the width for the band under 4,096
 #   tools/ane_sidecars.sh --force         # re-export even where one exists
 #   tools/ane_sidecars.sh --verify-only   # no export, just check what is there
-#   tools/ane_sidecars.sh --try-unmeasured qwen4-35b-a3b_4E8R
+#   tools/ane_sidecars.sh --try-unmeasured qwen4-35b-a3b_4E16R
 #                                         # export a family the ANE has not
 #                                         # been measured on yet (Qwen 4), for
 #                                         # the paired experiment only

@@ -39,7 +39,7 @@ struct ReasoningDefaultTests {
             ]
             let manifest: [String: Any] = [
                 "magic": "SSDAI", "versionMajor": 1, "versionMinor": 0,
-                "flags": [String: Bool](), "modelID": "qwen4-35b-a3b-4e8r",
+                "flags": [String: Bool](), "modelID": "qwen4-35b-a3b-4e16r",
                 "arch": arch, "files": [:], "expertsPerLayer": 256,
                 "numLayers": 40, "expertStride": 16384,
                 "quant": [

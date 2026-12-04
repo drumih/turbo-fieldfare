@@ -140,20 +140,69 @@ extension OpenAIRequestValidator {
         "<|im_start|>", "<|im_end|>", "<|endoftext|>",
         "<|message_system|>", "<|message_user|>", "<|message_assistant|>",
         "<|message_tool|>", "<|content_text|>", "<|end_message|>",
+        "<|vision_start|>", "<|vision_end|>", "<|image_pad|>", "<|video_pad|>",
         "<tool_response>", "</tool_response>",
     ]
+
+    /// The largest decoded media payload a request may carry. Images are
+    /// re-encoded at model resolution anyway; this bounds the decode before it
+    /// allocates.
+    static let maximumMediaBytes = 32 * 1024 * 1024
+
+    static let imageDataMIMEs: Set<String> = ["image/png", "image/jpeg", "image/webp"]
+
+    struct ExtractedContent {
+        var content: String?
+        var images: [Data]
+        var videos: [Data]
+    }
+
+    /// Decode one `data:` URL's base64 payload. Remote http(s) URLs are not
+    /// fetched: the server is loopback and has no policy for outbound requests,
+    /// so a client must send the bytes (the OpenAI and Anthropic SDKs base64 an
+    /// attached file by default).
+    static func decodeDataURL(_ url: String, kind: String, mimes: Set<String>) throws -> Data {
+        guard url.hasPrefix("data:") else {
+            throw invalid(
+                "\(kind) input must be a base64 data: URL; remote URLs are not fetched",
+                "messages", "invalid_media")
+        }
+        let rest = url.dropFirst("data:".count)
+        guard let comma = rest.firstIndex(of: ",") else {
+            throw invalid("\(kind) data: URL has no payload", "messages", "invalid_media")
+        }
+        let header = rest[..<comma].split(separator: ";")
+        guard header.count >= 2, header.last?.lowercased() == "base64" else {
+            throw invalid(
+                "\(kind) data: URL must be base64-encoded", "messages", "invalid_media")
+        }
+        let mime = header[0].lowercased()
+        guard mimes.contains(mime) else {
+            throw invalid(
+                "unsupported \(kind) media type \(mime); expected one of \(mimes.sorted().joined(separator: ", "))",
+                "messages", "invalid_media")
+        }
+        let payload = String(rest[rest.index(after: comma)...])
+        guard let data = Data(base64Encoded: payload), !data.isEmpty else {
+            throw invalid(
+                "\(kind) data: URL payload is not valid base64",
+                "messages", "invalid_media")
+        }
+        guard data.count <= maximumMediaBytes else {
+            throw invalid(
+                "\(kind) payload is \(data.count) bytes; the limit is \(maximumMediaBytes)",
+                "messages", "invalid_media")
+        }
+        return data
+    }
 
     /// A message's text and its optional `name`: text only, no turn-boundary
     /// marker, and a name shaped like a tool name (it is rendered into the
     /// template's header). Split out of `validateMessages` to keep that
     /// function under the length gate (AUD-0098).
-    static func checkedContent(_ message: OpenAIChatMessage) throws -> String? {
-        let content = try message.content?.textValue()
-        if let content, let marker = controlMarker(in: content) {
-            throw invalid(
-                "message content contains the control marker \(marker)",
-                "messages", "invalid_message")
-        }
+    static func checkedParts(
+        _ message: OpenAIChatMessage, role: GFTokenizer.Role
+    ) throws -> ExtractedContent {
         if let name = message.name,
             name.range(of: #"^[A-Za-z0-9_-]{1,64}$"#, options: .regularExpression) == nil
         {
@@ -161,7 +210,49 @@ extension OpenAIRequestValidator {
                 "message name must match [A-Za-z0-9_-]{1,64}",
                 "messages", "invalid_message")
         }
-        return content
+        guard let content = message.content else {
+            return ExtractedContent(content: nil, images: [], videos: [])
+        }
+        var text = ""
+        var images: [Data] = []
+        let videos: [Data] = []  // video parts refuse above until TT-148 lands
+        for part in content.partsValue() {
+            switch part.type {
+            case "text":
+                guard let value = part.text else {
+                    throw invalid(
+                        "text content part has no text", "messages", "invalid_message")
+                }
+                if let marker = controlMarker(in: value) {
+                    throw invalid(
+                        "message content contains the control marker \(marker)",
+                        "messages", "invalid_message")
+                }
+                text += value
+            case "image_url", "input_image":
+                guard role != .system, role != .developer else {
+                    throw invalid(
+                        "system guidance cannot contain images",
+                        "messages", "invalid_message")
+                }
+                guard let url = part.imageURL?.url else {
+                    throw invalid(
+                        "image content part has no image_url",
+                        "messages", "invalid_media")
+                }
+                images.append(
+                    try decodeDataURL(url, kind: "image", mimes: imageDataMIMEs))
+                text += "<|vision_start|><|image_pad|><|vision_end|>"
+            case "video_url", "input_video":
+                throw ServerRequestError.unsupportedOperation(
+                    "video content is not implemented (TT-148)")
+            default:
+                throw invalid(
+                    "unsupported content part type \(part.type)",
+                    "messages", "invalid_message")
+            }
+        }
+        return ExtractedContent(content: text, images: images, videos: videos)
     }
 
     /// A historical assistant turn's `reasoning_content` is model output the
@@ -196,7 +287,7 @@ extension OpenAIRequestValidator {
     static func hasUserQuery(_ input: [OpenAIChatMessage]) -> Bool {
         input.contains { message in
             guard message.role == GFTokenizer.Role.user.rawValue else { return false }
-            let content = ((try? message.content?.textValue()) ?? nil ?? "")
+            let content = (message.content?.partsValue().compactMap(\.text).joined() ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return !(content.hasPrefix("<tool_response>") && content.hasSuffix("</tool_response>"))
         }
@@ -205,9 +296,7 @@ extension OpenAIRequestValidator {
     static func validateMessages(
         _ input: [OpenAIChatMessage],
         rules: RequestRules
-    ) throws -> [GFTokenizer
-        .Message]
-    {
+    ) throws -> (messages: [GFTokenizer.Message], images: [Data], videos: [Data]) {
         guard !input.isEmpty else {
             throw invalid("messages must not be empty", "messages", "invalid_message")
         }
@@ -226,6 +315,8 @@ extension OpenAIRequestValidator {
         }
         var knownCalls: [String: (name: String, resolved: Bool)] = [:]
         var result: [GFTokenizer.Message] = []
+        var images: [Data] = []
+        var videos: [Data] = []
         var sawConversationMessage = false
         for message in input {
             guard let role = GFTokenizer.Role(rawValue: message.role) else {
@@ -242,7 +333,10 @@ extension OpenAIRequestValidator {
             } else {
                 sawConversationMessage = true
             }
-            let content = try Self.checkedContent(message)
+            let extracted = try Self.checkedParts(message, role: role)
+            let content = extracted.content
+            images.append(contentsOf: extracted.images)
+            videos.append(contentsOf: extracted.videos)
             try Self.validateReasoningContent(message, role: role)
             let calls: [GFTokenizer.HistoricalToolCall] = try (message.toolCalls ?? []).map {
                 call in
@@ -314,6 +408,6 @@ extension OpenAIRequestValidator {
                 "conversation ends with an unresolved tool call",
                 "messages", "invalid_tool_call")
         }
-        return result
+        return (result, images, videos)
     }
 }

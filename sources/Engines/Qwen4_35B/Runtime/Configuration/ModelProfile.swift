@@ -60,7 +60,7 @@ public struct ModelProfile: Sendable, Equatable {
             sampling: GenerationDefaults.Sampling, topKSimd: Bool, attnSimd: Bool,
             hcFused: Bool, qsaSelect: Bool, keepWired: Bool
         )] = [
-            // Qwen 4 35B-A3B 4E-8R. The sampling is the checkpoint's own
+            // Qwen 4 35B-A3B 4E-16R. The sampling is the checkpoint's own
             // `generation_config.json` and the card's thinking row (temperature
             // 1.0, top-k 20, top-p 0.95); the instruct row lives in
             // `GenerationDefaults.qwen4Instruct`. The budget, prefetch depth and
@@ -69,7 +69,7 @@ public struct ModelProfile: Sendable, Equatable {
             // row was written. TT-149's optimization pass replaces those three
             // with measurements on the real install at
             // `--ram-budget 12G --max-context 262144`.
-            Key("qwen4-35b-a3b-4e8r", 4): (
+            Key("qwen4-35b-a3b-4e16r", 4): (
                 12 << 30, 1, 2_048,
                 GenerationDefaults.Sampling(
                     temperature: 1.0, topK: 20, topP: 0.95),

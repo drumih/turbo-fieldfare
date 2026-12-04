@@ -83,8 +83,8 @@
             }
           }
         },
-        "qwen4-35b-a3b_4E8R": {
-          "name": "Qwen 4 35B-A3B 4E-8R",
+        "qwen4-35b-a3b_4E16R": {
+          "name": "Qwen 4 35B-A3B 4E-16R",
           "tool_call": true,
           "reasoning": true,
           "temperature": false,

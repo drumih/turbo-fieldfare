@@ -86,7 +86,7 @@ struct RegistryTargetsTests {
 
     @Test func theRegistryListsOnlyTheSupportedMatrix() throws {
         // The shipped surface (AGENTS.md): Ornith 1.5 35B-A3B 4-bit, Qwen 4
-        // 35B-A3B 4E-8R (TT-149, shipped once its qualification record is
+        // 35B-A3B 4E-16R (TT-149, shipped once its qualification record is
         // captured) and the two Inkling 2 Mini installs. A family that left
         // the matrix is not an inventory row, so a re-added entry is a
         // deliberate act.
@@ -94,7 +94,7 @@ struct RegistryTargetsTests {
         #expect(
             Set(ids)
                 == Set([
-                    "ornith-1.5-35b-4bit", "qwen4-35b-a3b-4e8r",
+                    "ornith-1.5-35b-4bit", "qwen4-35b-a3b-4e16r",
                     "inkling-2-mini-gguf-4bit", "inkling-2-mini-nvfp4-4bit",
                 ]))
     }

@@ -65,7 +65,7 @@ exercises real inference:
 
 ```bash
 tools/golden-baseline.sh --check ornith-4    # Ornith 1.5 4-bit, the default target
-tools/golden-baseline.sh --check qwen4       # Qwen 4 35B-A3B 4E-8R, when installed
+tools/golden-baseline.sh --check qwen4       # Qwen 4 35B-A3B 4E-16R, when installed
 ```
 
 It compares greedy, fixed-seed output against `benchmark/golden/`. A baseline is

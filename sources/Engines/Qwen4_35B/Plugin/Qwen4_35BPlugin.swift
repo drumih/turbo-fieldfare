@@ -4,26 +4,46 @@ import TinyTitanCore
 import TinyTitanPluginAPI
 
 /// Qwen 4 35B-A3B (pinned checkpoint `Qwen/Qwen4-35B-A3B` @ `c06f0c19`), served
-/// from its own verified `.ssdai` install: routed experts 4-bit, everything
-/// else 8-bit, the n-gram table at the checkpoint's own fp16. MTP is refused:
-/// drafting is out of the shipped paths (Project-Tracker, "Withdrawn scope").
+/// from its own verified `.ssdai` install: routed experts 4-bit, every other
+/// weight at the checkpoint's own bf16, the n-gram table at fp16. MTP is
+/// refused: drafting is out of the shipped paths (Project-Tracker, "Withdrawn
+/// scope").
 public enum Qwen4Flash35BPlugin: EnginePlugin {
-    public static let pluginID = "ai.tinytitan.qwen4-35b-a3b-4e8r"
+    public static let pluginID = "ai.tinytitan.qwen4-35b-a3b-4e16r"
     public static let protocolVersion = ProtocolVersion.current
-    public static let displayName = "Qwen 4 35B-A3B 4E-8R"
+    public static let displayName = "Qwen 4 35B-A3B 4E-16R"
 
     /// The family's streaming middle while no install exists to tune one;
     /// the resolved load plan replaces this when the session supplies a count.
     static let defaultStreamingSlots = 40
 
+    /// Every dense role this recipe keeps at bf16. The manifest records them in
+    /// `promoted`, because a width is a packing and bf16 has none; a build
+    /// missing one of these is the 8-bit-rest install or a mixed snapshot, and
+    /// probing it as this route would hand the loader a slot width the payload
+    /// does not have.
+    /// `lm_head` is deliberately absent: the checkpoint's head sits at the
+    /// archive root (`lm_head.weight`), which the repacker does not treat as a
+    /// slot-described role, and `Model.lmHeadWeightBits` resolves it from the
+    /// tensor's own dtype. Every role that *is* slot-described must be listed.
+    private static let promotedRoles = [
+        "embed_tokens", "self_attn.q_proj", "self_attn.k_proj",
+        "self_attn.v_proj", "self_attn.o_proj", "linear_attn.in_proj_qkv",
+        "linear_attn.in_proj_z", "linear_attn.in_proj_a",
+        "linear_attn.in_proj_b", "linear_attn.out_proj", "mlp.gate",
+        "mlp.shared_expert.gate_proj", "mlp.shared_expert.up_proj",
+        "mlp.shared_expert.down_proj",
+    ]
+
     public static func probe(_ install: InstallProbe) -> MatchStrength? {
         guard let manifest = install.manifest, let quant = manifest.quant,
             let identity = try? ManifestReader.peekIdentity(directoryURL: install.directory),
             identity.family == .qwen4flash,
-            identity.modelID == "qwen4-35b-a3b-4e8r",
+            identity.modelID == "qwen4-35b-a3b-4e16r",
             quant.routedExpert.weightBits == 4,
-            quant.embedding.weightBits == 8, quant.attention.weightBits == 8,
-            quant.router.weightBits == 8, quant.sharedExpert.weightBits == 8
+            promotedRoles.allSatisfy({ role in
+                manifest.quantPromoted.contains { $0.hasSuffix(role) }
+            })
         else { return nil }
         return .exact
     }
@@ -98,7 +118,13 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
                     payload: try RawCompletionScratch(
                         context: context, vocab: vocabulary, logitSoftcap: softcap))
             },
-            runRawCompletion: { request in try await runCompletion(request) })
+            runRawCompletion: { request in try await runCompletion(request) },
+            visionIsAvailable: { directory in
+                Qwen4VisionEncoder.isAvailable(in: directory)
+            },
+            encodeImage: { directory, data in
+                try Qwen4VisionEncoder.encode(image: data, install: directory)
+            })
     }
 
     static func runnerRuntime(from configuration: Any?) throws -> RuntimeConfiguration {
@@ -141,7 +167,7 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
         let profile = ModelProfile.resolve(identity: identity)
         return ModelIdentity(
             modelID: identity.modelID,
-            catalogID: "qwen4-35b-a3b_4E8R",
+            catalogID: "qwen4-35b-a3b_4E16R",
             displayName: displayName,
             family: identity.family.rawValue,
             weightBits: identity.weightBits,
@@ -178,6 +204,6 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
             ?? ModelProfile.resolve(identity: identity).prefillChunkTokens
             ?? RuntimeConfiguration.qwenLongPrefillChunkTokens
         return EngineSessionPreview(
-            modelID: "qwen4-35b-a3b_4E8R", prefillChunkTokens: chunk)
+            modelID: "qwen4-35b-a3b_4E16R", prefillChunkTokens: chunk)
     }
 }

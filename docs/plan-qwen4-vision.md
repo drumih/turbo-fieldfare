@@ -1,20 +1,81 @@
 # Qwen 4 35B-A3B vision and video — implementation plan
 
-Status: **weights retained, encoder not implemented**. The text route is
-qualified (TT-149); this document is the engine program that adds the
-checkpoint's multimodal input.
-It is not a manifest switch: the server is still text-only and no
-ViT/preprocessing/embedding-injection code exists. Phase 1 is done for all three
-shipped vision models (2026-12-04):
+Status: **image input live on Qwen 4 (API 11/11); Ornith shares the same tower;
+Inkling's class-token tower is ported and reference-exact; video not
+implemented**. The 4E-16R text route is qualified. Phase 1 is done for all
+three shipped vision models, and phases 2–5 are done for the Qwen/Ornith
+geometry (2026-12-04):
 
 | Model | Extracted sidecar | Tensors / size |
 | --- | --- | --- |
-| Qwen 4 35B-A3B | `models/qwen4-35b-a3b_4E8R/vision/` | 333 / 0.89 GB |
+| Qwen 4 35B-A3B | `models/qwen4-35b-a3b_4E16R/vision/` | 333 / 0.89 GB |
 | Ornith 1.5 35B-A3B | `models/.vision/ornith-1.5-35b-a3b/` | 333 / 0.89 GB |
 | Inkling 2 Mini | `models/.vision/inkling-2-mini/` | 422 / 0.64 GB |
 
 Each directory has `vision_weights.safetensors` and `vision_manifest.json`
 (name, shape, source shard). The text receipts do not attest these sidecars.
+
+## Implementation record (2026-12-04)
+
+The native tower lives in `sources/TinyTitanCore/Vision/`:
+
+| File | Responsibility |
+| --- | --- |
+| `VisionTowerConfig.swift` | depth/width/heads/patch/merge/position geometry, shared by all three towers |
+| `VisionWeightStore.swift` | read-only mmap over the sidecar safetensors; BF16/F16/F32 to Float32 |
+| `VisionMath.swift` | Accelerate BLAS linear/GEMM, LayerNorm, tanh-GELU, axial-2D RoPE, softmax |
+| `VisionTower.swift` | patch embed → interpolated position add → 27 blocks → 2×2 merger |
+| `VisionPreprocessor.swift` | RGB bytes → `[merge_row, merge_col, merge_i, merge_j, channel, temporal, patch_h, patch_w]` patches |
+| `VisionPositions.swift` | bilinear taps into the learned position table and block-major (h, w) rotary positions |
+
+Verified against the Transformers 5.26 reference, weights loaded with zero
+missing/unexpected tensors:
+
+| Check | Result |
+| --- | --- |
+| Reference pooler vs native tower (256 patches → 64×2048) | max \|diff\| **0.00458**, mean \|diff\| **0.00032** (FP32 port against a BF16 reference) |
+| Patch layout vs `Qwen2VLImageProcessor` float32 output | max \|diff\| **< 1e-5**; the 0.0019 difference from the exported `patches.f32` is the oracle's deliberate BF16 rounding |
+| Position taps/weights and block-major position IDs | exact against the exported reference tensors |
+
+The model-gated suite is `tests/TinyTitanCore/Vision/Qwen4VisionTowerOracleTests.swift`.
+It runs only when `TINYTITAN_VISION_WEIGHTS` and `TINYTITAN_VISION_ORACLE` name
+the sidecar and oracle directory, in the same way `LibraryContractTests` is
+gated:
+
+```bash
+TINYTITAN_VISION_WEIGHTS=models/qwen4-35b-a3b_4E16R/vision/vision_weights.safetensors \
+TINYTITAN_VISION_ORACLE=.build/qwen4-vision-oracle \
+  swift test --no-parallel --filter Qwen4VisionTowerOracleTests
+```
+
+The CPU tower takes about 135 s for 256 patches on this M3. That is an oracle
+implementation, not a serving path: it will be moved to Metal (or an ANE/Core ML
+sidecar) only after the injection path is proven end-to-end, and only if the
+greedy comparison still matches.
+
+## Image path (implemented 2026-12-04)
+
+| Piece | Where | Evidence |
+| --- | --- | --- |
+| Image decode, `smart_resize`, PIL bicubic | `TinyTitanCore/Vision/VisionImage.swift` | max \|diff\| **0.0** vs `Qwen2VLImageProcessorPil` on a 300×200 PNG |
+| Plugin encoder (image → text-width rows) | `Engines/Qwen4_35B/Vision/Qwen4VisionEncoder.swift` | max \|diff\| **0.00462**, mean **0.00032** vs the reference pooler (70×2048) |
+| The three vision markers tokenize as control ids | `GFTokenizer` + the bundled template | start/pad/end → 3 special ids |
+| Placeholder expansion | `TinyTitanCore/Engine/MediaPromptExpansion.swift` | 24 unit tests across expansion and surface mapping |
+| Runner injection | `PrefillRuntimeConfig.mediaEmbeddings` + `RealForwardRunner+MediaEmbedding.swift` | FP16 blit over the embedding rows, per chunk, multi-image blocks |
+| OpenAI chat `image_url` | `OpenAIMessageContent` + validator | `data:` URLs decoded in order; remote URLs refused |
+| Anthropic `image` block | `AnthropicMapper` | base64 → `data:` URL; URL sources reach the validator's refusal |
+| Responses `input_image` | `ResponsesAPIMapper` | string or `{url:}` form |
+| Prompt cache | `ServerModelSession` | a media prompt never resumes or publishes a text-keyed prefix |
+
+The live check passed on 2026-12-04: `api-feature-check.py --media` sent a red
+64×64 PNG to the Qwen 4 route and got "Red" (11/11 overall).
+
+Still open: **Ornith's install** (the plugin is wired to the same tower and
+waits on the 19.5 GB download), **Inkling's prompt marker** (its tower and
+encoder are verified, but its chat protocol uses
+`<|content_image|><|unused_200054|><|end_message|>` rather than the Qwen
+marker, so the wire path needs its own dialect), and video frame sampling and
+temporal packing (video parts are refused with a precise error).
 
 ## What the checkpoint ships
 

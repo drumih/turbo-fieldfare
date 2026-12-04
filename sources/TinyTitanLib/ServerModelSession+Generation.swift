@@ -129,6 +129,7 @@ extension ServerModelSession {
         let promptIDs: [Int32]
         let cacheRequest: ValidatedChatRequest
         let needsToolTemplate: Bool
+        var mediaEmbeddings: MediaEmbeddings?
         if let renderedPromptIDs = request.renderedPromptIDs {
             promptIDs = renderedPromptIDs
             cacheRequest = request
@@ -138,6 +139,7 @@ extension ServerModelSession {
             promptIDs = prepared.promptIDs
             cacheRequest = prepared.cacheRequest
             needsToolTemplate = prepared.needsToolTemplate
+            mediaEmbeddings = prepared.media
         }
 
         let effectivePromptIDs: [Int32]
@@ -149,6 +151,13 @@ extension ServerModelSession {
                     param: "messages",
                     code: "context_length_exceeded")
             }
+            effectivePromptIDs = promptIDs
+            completionStart = .reset
+        } else if mediaEmbeddings != nil {
+            // A media prompt's KV is a function of the image bytes, which the
+            // text cache key does not carry. Prefill it whole and never splice
+            // it onto a cached text prefix; `publishCacheEntry` refuses to
+            // publish it for the same reason.
             effectivePromptIDs = promptIDs
             completionStart = .reset
         } else {
@@ -275,7 +284,9 @@ extension ServerModelSession {
                 configuration: config,
                 context: context,
                 scratch: scratches[slot],
-                prefillConfiguration: prefillConfig,
+                prefillConfiguration: mediaEmbeddings.map {
+                    prefillConfig.withMediaEmbeddings($0)
+                } ?? prefillConfig,
                 start: activeStart,
                 slot: slot,
                 checkpointPositions: interiorCapture.positions,

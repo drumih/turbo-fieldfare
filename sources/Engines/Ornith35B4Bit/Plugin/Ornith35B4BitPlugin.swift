@@ -100,7 +100,13 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
                     payload: try RawCompletionScratch(
                         context: context, vocab: vocabulary, logitSoftcap: softcap))
             },
-            runRawCompletion: { request in try await runCompletion(request) })
+            runRawCompletion: { request in try await runCompletion(request) },
+            visionIsAvailable: { directory in
+                OrnithVisionEncoder.isAvailable(in: directory)
+            },
+            encodeImage: { directory, data in
+                try OrnithVisionEncoder.encode(image: data, install: directory)
+            })
     }
 
     static func runnerRuntime(from configuration: Any?) throws -> RuntimeConfiguration {

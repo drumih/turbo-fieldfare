@@ -11,7 +11,7 @@ It is phase 1 of `docs/plan-qwen4-vision.md`: preserving the weights, not
 serving them. Nothing in the text runtime loads this file.
 
     python3 tools/extract_qwen4_vision.py \
-        --output models/qwen4-35b-a3b_4E8R/vision
+        --output models/qwen4-35b-a3b_4E16R/vision
 """
 
 from __future__ import annotations

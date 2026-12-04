@@ -57,6 +57,15 @@ public struct EngineFactory: Sendable {
     /// file it exports from is present. `nil` means the hook itself is the only
     /// check, or there is no hook.
     public let tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)?
+    /// Whether this install carries the vision sidecar its encoder needs. A
+    /// factory can have an encoder and still answer false for an install built
+    /// without one; the server uses this rather than the closure's existence so
+    /// a missing sidecar is a request error, not a failed generation.
+    public let visionIsAvailable: (@Sendable (URL) -> Bool)?
+    /// Encode one image into the text-width rows the runner injects at the
+    /// image's placeholder positions. Nil for a factory with no vision tower;
+    /// the server refuses image content for such a model rather than guessing.
+    public let encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)?
 
     public init(
         prepare: @escaping @Sendable (SessionBuildOptions) -> Void = { _ in },
@@ -108,7 +117,9 @@ public struct EngineFactory: Sendable {
                 _, _, _ in 0
             },
         tokenizerFolder: (@Sendable (URL) throws -> URL)? = nil,
-        tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)? = nil
+        tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)? = nil,
+        visionIsAvailable: (@Sendable (URL) -> Bool)? = nil,
+        encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)? = nil
     ) {
         self.prepare = prepare
         self.makeContext = makeContext
@@ -130,5 +141,7 @@ public struct EngineFactory: Sendable {
         self.perSlotBytes = perSlotBytes
         self.tokenizerFolder = tokenizerFolder
         self.tokenizerSourceIsPresent = tokenizerSourceIsPresent
+        self.visionIsAvailable = visionIsAvailable
+        self.encodeImage = encodeImage
     }
 }

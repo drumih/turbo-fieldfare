@@ -29,9 +29,37 @@ package struct OpenAIErrorEnvelope: Codable, Equatable, Sendable {
     }
 }
 
+package struct OpenAIImageURL: Codable, Equatable, Sendable {
+    package let url: String
+    package let detail: String?
+
+    package init(url: String, detail: String? = nil) {
+        self.url = url
+        self.detail = detail
+    }
+}
+
 package struct OpenAITextPart: Codable, Equatable, Sendable {
     package let type: String
     package let text: String?
+    package let imageURL: OpenAIImageURL?
+    package let videoURL: OpenAIImageURL?
+
+    enum CodingKeys: String, CodingKey {
+        case type, text
+        case imageURL = "image_url"
+        case videoURL = "video_url"
+    }
+
+    package init(
+        type: String, text: String? = nil,
+        imageURL: OpenAIImageURL? = nil, videoURL: OpenAIImageURL? = nil
+    ) {
+        self.type = type
+        self.text = text
+        self.imageURL = imageURL
+        self.videoURL = videoURL
+    }
 }
 
 package enum OpenAIMessageContent: Codable, Equatable, Sendable {
@@ -65,6 +93,16 @@ package enum OpenAIMessageContent: Codable, Equatable, Sendable {
                     "image and video content (TT-148)")
             }
             return parts.compactMap(\.text).joined()
+        }
+    }
+
+    /// The parts in wire order, or one text part for the string form.
+    func partsValue() -> [OpenAITextPart] {
+        switch self {
+        case .text(let text):
+            return [OpenAITextPart(type: "text", text: text)]
+        case .parts(let parts):
+            return parts
         }
     }
 }

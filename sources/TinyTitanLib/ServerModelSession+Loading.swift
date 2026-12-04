@@ -328,6 +328,13 @@ extension ServerModelSession {
             promptCheckpointStore = nil
             promptCache = ServerPromptCache(maximumEntries: 1)
         }
+        let mediaEncoder: (@Sendable (Data) throws -> EncodedMedia)?
+        if let encode = factory.encodeImage {
+            let directory = modelDirectory
+            mediaEncoder = { data in try encode(directory, data) }
+        } else {
+            mediaEncoder = nil
+        }
         let session = ServerModelSession(
             context: context,
             model: model,
@@ -345,6 +352,7 @@ extension ServerModelSession {
             makeWarmup: factory.makeWarmup,
             scratches: scratches,
             prefillConfig: loadPlan.prefillConfiguration,
+            encodeImage: mediaEncoder,
             expertCacheSlots: loadSlots,
             slots: effectiveSlots,
             // The runner's window, when its plan granted less than was asked

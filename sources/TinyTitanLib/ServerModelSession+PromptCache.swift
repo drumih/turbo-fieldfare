@@ -93,7 +93,8 @@ extension ServerModelSession {
     ) throws -> (
         promptIDs: [Int32],
         cacheRequest: ValidatedChatRequest,
-        needsToolTemplate: Bool
+        needsToolTemplate: Bool,
+        media: MediaEmbeddings?
     ) {
         let filteredMessages: [GFTokenizer.Message]
         let filteredTools: [GFTokenizer.FunctionDefinition]
@@ -119,7 +120,7 @@ extension ServerModelSession {
             concisePrompt.map {
                 ConcisePrompt.appendingSystemPrompt($0, to: filteredMessages)
             } ?? filteredMessages
-        let promptIDs = try encodePrompt(
+        let encoded = try encodePrompt(
             with: renderTokenizer,
             messages: effectiveMessages,
             tools: filteredTools,
@@ -128,15 +129,17 @@ extension ServerModelSession {
         if let stats = stripStats {
             ServerLog.strip(
                 stats: stats,
-                promptTokens: promptIDs.count)
+                promptTokens: encoded.count)
         }
-        guard promptIDs.count < maxContext else {
+        let expanded = try expandMedia(
+            promptIDs: encoded, tokenizer: renderTokenizer, images: request.images)
+        guard expanded.ids.count < maxContext else {
             throw ServerRequestError.invalid(
                 message: "prompt exceeds the configured context",
                 param: "messages",
                 code: "context_length_exceeded")
         }
-        return (promptIDs, cacheRequest, needsToolTemplate)
+        return (expanded.ids, cacheRequest, needsToolTemplate, expanded.media)
     }
 
     /// Decide where this request's prefill starts: from scratch, or resumed on

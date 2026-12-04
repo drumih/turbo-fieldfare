@@ -33,12 +33,12 @@ struct Qwen4ArchitectureTests {
         let probe = InstallProbe(
             directory: URL(fileURLWithPath: "/unused"), manifest: nil, declaredFamily: nil)
         #expect(!Qwen4Flash35BPlugin.parameters(for: probe).multiTokenPrediction.accepts(true))
-        #expect(Qwen4Flash35BPlugin.pluginID == "ai.tinytitan.qwen4-35b-a3b-4e8r")
+        #expect(Qwen4Flash35BPlugin.pluginID == "ai.tinytitan.qwen4-35b-a3b-4e16r")
     }
 
     @Test func profileRowCarriesTheCheckpointSampling() {
         let profile = ModelProfile.resolve(
-            modelID: "qwen4-35b-a3b-4e8r", family: .qwen4flash, weightBits: 4)
+            modelID: "qwen4-35b-a3b-4e16r", family: .qwen4flash, weightBits: 4)
         #expect(profile.isTabled)
         #expect(profile.sampling.temperature == 1.0)
         #expect(profile.sampling.topK == 20)

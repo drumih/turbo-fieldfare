@@ -291,7 +291,7 @@ package enum OpenAIRequestValidator {
         let tools = try (includeTools ? request.tools ?? [] : []).map {
             try validateTool($0)
         }
-        let messages = try validateMessages(request.messages, rules: rules)
+        let validated = try validateMessages(request.messages, rules: rules)
         // A client-supplied seed makes sampling deterministic.
         let config = GenerationConfig(
             maxNewTokens: maximum,
@@ -304,7 +304,7 @@ package enum OpenAIRequestValidator {
             seed: request.seed,
             stopStrings: stopStrings)
         return ValidatedChatRequest(
-            messages: messages,
+            messages: validated.messages,
             tools: tools,
             stream: request.stream ?? false,
             includeUsage: request.streamOptions?.includeUsage ?? false,
@@ -314,7 +314,9 @@ package enum OpenAIRequestValidator {
             reasoningNotes: reasoningNotes,
             reasoning: reasoning,
             jsonSchema: jsonSchema,
-            returnProgress: request.returnProgress ?? false)
+            returnProgress: request.returnProgress ?? false,
+            images: validated.images,
+            videos: validated.videos)
     }
 
     static func invalid(

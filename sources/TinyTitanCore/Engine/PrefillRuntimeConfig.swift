@@ -119,6 +119,89 @@ package enum PrefillChunkPlanner {
     }
 }
 
+/// Projected media rows to write over the token embeddings of one prompt.
+///
+/// The rows are the vision tower's output, already merged and projected to the
+/// text hidden width, in prompt order. `startPosition` is the absolute prompt
+/// position of the first row: the image-pad tokens occupy exactly
+/// `rowCount` consecutive positions. A chunk intersects this range and the
+/// runner blits the intersection over its embedding rows, so a chunked prefill
+/// never needs the whole matrix at once.
+///
+/// Media rows are inserted *after* the token-embedding lookup and are not
+/// multiplied by `embeddingScaledBySqrtHidden`: that scale belongs to the
+/// vocabulary embedding, and the reference model merges image features into
+/// `inputs_embeds` after the lookup.
+/// What a plugin's vision encoder returns for one image: the number of text
+/// positions its padded placeholder must expand to, and the projected rows.
+public struct EncodedMedia: Sendable, Equatable {
+    public let tokenCount: Int
+    public let hiddenSize: Int
+    public let rows: [Float]
+
+    public init(tokenCount: Int, hiddenSize: Int, rows: [Float]) {
+        precondition(tokenCount >= 0, "media token count must be non-negative")
+        precondition(hiddenSize >= 0, "media hidden size must be non-negative")
+        precondition(
+            hiddenSize == 0 || rows.count == tokenCount * hiddenSize,
+            "media rows must be tokenCount hidden vectors")
+        self.tokenCount = tokenCount
+        self.hiddenSize = hiddenSize
+        self.rows = rows
+    }
+}
+
+public struct MediaEmbeddings: Sendable, Equatable {
+    /// One image's or video's projected rows, occupying consecutive prompt
+    /// positions starting at `startPosition`.
+    public struct Block: Sendable, Equatable {
+        public let startPosition: Int
+        public let hiddenSize: Int
+        /// Row-major, `rowCount * hiddenSize` float32 values.
+        public let rows: [Float]
+
+        public var rowCount: Int {
+            hiddenSize > 0 ? rows.count / hiddenSize : 0
+        }
+
+        public init(startPosition: Int, hiddenSize: Int, rows: [Float]) {
+            precondition(startPosition >= 0, "media start position must be non-negative")
+            precondition(hiddenSize >= 0, "media hidden size must be non-negative")
+            precondition(
+                hiddenSize == 0 || rows.count % hiddenSize == 0,
+                "media rows must be a whole number of hidden vectors")
+            self.startPosition = startPosition
+            self.hiddenSize = hiddenSize
+            self.rows = rows
+        }
+
+        /// The slice that falls inside `[chunkStart, chunkStart + tokenCount)`,
+        /// as a destination row in the chunk, a source row in `rows`, and a
+        /// count. Nil when they do not intersect.
+        public func overlap(
+            chunkStart: Int, tokenCount: Int
+        ) -> (destinationRow: Int, sourceRow: Int, count: Int)? {
+            let chunkEnd = chunkStart + tokenCount
+            let start = max(startPosition, chunkStart)
+            let end = min(startPosition + rowCount, chunkEnd)
+            guard start < end else { return nil }
+            return (start - chunkStart, start - startPosition, end - start)
+        }
+    }
+
+    public let blocks: [Block]
+
+    public init(blocks: [Block]) {
+        self.blocks = blocks
+    }
+
+    public init(block: Block) {
+        self.blocks = [block]
+    }
+
+    public var isEmpty: Bool { blocks.isEmpty }
+}
+
 public struct PrefillRuntimeConfig: Sendable, Equatable {
     public enum Mode: String, Sendable, Equatable {
         case off
@@ -140,10 +223,24 @@ public struct PrefillRuntimeConfig: Sendable, Equatable {
 
     public let mode: Mode
     public let chunkTokens: Int
+    /// Media rows for this request, or nil for a text-only prompt.
+    public let mediaEmbeddings: MediaEmbeddings?
 
-    private init(mode: Mode, chunkTokens: Int) {
+    private init(
+        mode: Mode, chunkTokens: Int,
+        mediaEmbeddings: MediaEmbeddings? = nil
+    ) {
         self.mode = mode
         self.chunkTokens = chunkTokens
+        self.mediaEmbeddings = mediaEmbeddings
+    }
+
+    /// This configuration with the request's media rows attached. The chunk
+    /// size and mode are unchanged, so the planner and the scratch sizing do
+    /// not need to know a media request exists.
+    public func withMediaEmbeddings(_ media: MediaEmbeddings?) -> PrefillRuntimeConfig {
+        PrefillRuntimeConfig(
+            mode: mode, chunkTokens: chunkTokens, mediaEmbeddings: media)
     }
 
     public var enabled: Bool { mode == .chunked }

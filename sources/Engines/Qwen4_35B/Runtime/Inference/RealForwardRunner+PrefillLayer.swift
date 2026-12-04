@@ -159,6 +159,14 @@ extension RealForwardRunner {
                 try encodeEmbeddingBlock(
                     commandBuffer: cb, tokens: tokenBuffer,
                     out: embedTarget, t: t, outScale: embedOutScale)
+                // Image rows replace the lookup for their positions, before a
+                // hyper-connection stack widens the residual.
+                if let media = config.mediaEmbeddings {
+                    try encodeMediaEmbeddingRows(
+                        commandBuffer: cb, media: media,
+                        chunkStart: startPosition, tokenCount: t,
+                        target: embedTarget, dim: D)
+                }
                 if hyperConnection != nil {
                     try requireElementwise().encodeHCExpand(
                         commandBuffer: cb,
