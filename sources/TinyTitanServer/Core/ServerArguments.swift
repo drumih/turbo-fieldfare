@@ -397,10 +397,15 @@ public struct ServerArguments: Equatable, Sendable {
             throw ServerArgumentError.invalid(
                 "--mtp-model cannot be combined with --rope-scaling yarn")
         }
-        if let effort = reasoningEffort, !thinkingMode.isEnabled {
-            throw ServerArgumentError.invalid(
-                "--reasoning-effort \(effort.rawValue) requires --thinking on; "
-                    + "the chat template ignores effort while thinking is off")
+        if let effort = reasoningEffort {
+            // An effort is a request to think. Without an explicit --thinking
+            // it turns thinking on; an explicit off beside it is a conflict.
+            if thinkingWasSet && !thinkingMode.isEnabled {
+                throw ServerArgumentError.invalid(
+                    "--reasoning-effort \(effort.rawValue) requires --thinking on; "
+                        + "the chat template ignores effort while thinking is off")
+            }
+            if !thinkingWasSet { thinkingMode = .on }
         }
         if let path = calibrationProfile {
             do {

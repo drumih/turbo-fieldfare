@@ -93,6 +93,15 @@ struct ReasoningDefaultTests {
         #expect(reasoning.effort == .xhigh)
     }
 
+    @Test func anEffortAloneSelectsThinkingOnTheCard() throws {
+        let (arguments, install) = try parsed(["--reasoning-effort", "xhigh"])
+        #expect(arguments.thinkingMode == .on)
+        #expect(arguments.reasoningExplicit)
+        let reasoning = try arguments.singleModelReasoning(directory: install)
+        #expect(reasoning.thinking == .on)
+        #expect(reasoning.effort == .xhigh)
+    }
+
     @Test func theInstallDeclaresTheNativeMillionTokenWindow() throws {
         let install = try Fixture.writeQwen4()
         defer { try? FileManager.default.removeItem(at: install) }

@@ -187,6 +187,7 @@ extension Args {
         var concise = false
         var thinkingMode: ModelThinkingMode = .off
         var thinkingExplicit = false
+        var thinkingWasSet = false
         var reasoningEffort: ModelReasoningEffort?
         var expertCacheSlots: Int?
         var ramBudgetBytes: Int?
@@ -216,6 +217,7 @@ extension Args {
                 }
                 thinkingMode = parsed
                 thinkingExplicit = true
+                thinkingWasSet = true
             case "--reasoning-effort":
                 let value = try takeValue(argv, &index, flag: flag)
                 guard let parsed = ModelReasoningEffort(rawValue: value) else {
@@ -395,10 +397,15 @@ extension Args {
         }
         // Family support is checked in Run against the installed manifest;
         // the effort/thinking combination is a pure argument error here.
-        if let effort = reasoningEffort, !thinkingMode.isEnabled {
-            throw ArgsError.invalidValue(
-                flag: "--reasoning-effort",
-                value: "\(effort.rawValue) requires --thinking on")
+        if let effort = reasoningEffort {
+            // An effort is a request to think. Without an explicit --thinking
+            // it turns thinking on; an explicit off beside it is a conflict.
+            if thinkingWasSet && !thinkingMode.isEnabled {
+                throw ArgsError.invalidValue(
+                    flag: "--reasoning-effort",
+                    value: "\(effort.rawValue) requires --thinking on")
+            }
+            if !thinkingWasSet { thinkingMode = .on }
         }
         if let path = calibrationProfile {
             do {
