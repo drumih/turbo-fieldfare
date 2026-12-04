@@ -70,6 +70,12 @@ public struct EngineFactory: Sendable {
     /// the default `<|image_pad|>` marker; a family whose protocol names a
     /// different image token supplies it here.
     public let imagePadToken: String?
+    /// Encode a video into per-temporal-group rows. Nil for a factory with no
+    /// video path; the server refuses video content for such a model.
+    public let encodeVideo: (@Sendable (URL, Data) async throws -> EncodedVideo)?
+    /// The tokenizer token repeated for one video group's merged positions.
+    /// Nil uses `<|video_pad|>`.
+    public let videoPadToken: String?
 
     public init(
         prepare: @escaping @Sendable (SessionBuildOptions) -> Void = { _ in },
@@ -124,7 +130,9 @@ public struct EngineFactory: Sendable {
         tokenizerSourceIsPresent: (@Sendable (URL) -> Bool)? = nil,
         visionIsAvailable: (@Sendable (URL) -> Bool)? = nil,
         encodeImage: (@Sendable (URL, Data) throws -> EncodedMedia)? = nil,
-        imagePadToken: String? = nil
+        imagePadToken: String? = nil,
+        encodeVideo: (@Sendable (URL, Data) async throws -> EncodedVideo)? = nil,
+        videoPadToken: String? = nil
     ) {
         self.prepare = prepare
         self.makeContext = makeContext
@@ -149,5 +157,7 @@ public struct EngineFactory: Sendable {
         self.visionIsAvailable = visionIsAvailable
         self.encodeImage = encodeImage
         self.imagePadToken = imagePadToken
+        self.encodeVideo = encodeVideo
+        self.videoPadToken = videoPadToken
     }
 }

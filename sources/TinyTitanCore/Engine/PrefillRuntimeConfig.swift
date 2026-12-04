@@ -151,6 +151,37 @@ public struct EncodedMedia: Sendable, Equatable {
     }
 }
 
+/// What a plugin's video encoder returns: the tower rows for every temporal
+/// group (each group is `temporal_patch_size` frames), split per group so the
+/// prompt's timestamped marker blocks can place them.
+public struct EncodedVideo: Sendable, Equatable {
+    public let frameTokenCount: Int
+    public let groupCount: Int
+    public let hiddenSize: Int
+    /// Row-major `groupCount * frameTokenCount * hiddenSize` float32 values.
+    public let rows: [Float]
+    /// One timestamp per group, in seconds.
+    public let timestamps: [Double]
+
+    public init(
+        frameTokenCount: Int, groupCount: Int, hiddenSize: Int,
+        rows: [Float], timestamps: [Double]
+    ) {
+        precondition(frameTokenCount > 0, "a video group needs at least one token")
+        precondition(groupCount > 0, "a video needs at least one group")
+        precondition(
+            rows.count == groupCount * frameTokenCount * hiddenSize,
+            "video rows must be groupCount × frameTokenCount × hiddenSize")
+        precondition(
+            timestamps.count == groupCount, "one timestamp per video group")
+        self.frameTokenCount = frameTokenCount
+        self.groupCount = groupCount
+        self.hiddenSize = hiddenSize
+        self.rows = rows
+        self.timestamps = timestamps
+    }
+}
+
 public struct MediaEmbeddings: Sendable, Equatable {
     /// One image's or video's projected rows, occupying consecutive prompt
     /// positions starting at `startPosition`.

@@ -106,6 +106,9 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
             },
             encodeImage: { directory, data in
                 try OrnithVisionEncoder.encode(image: data, install: directory)
+            },
+            encodeVideo: { directory, data in
+                try await OrnithVideoEncoder.encode(video: data, install: directory)
             })
     }
 

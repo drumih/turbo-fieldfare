@@ -103,7 +103,36 @@ public enum ResponsesAPIMapper {
                 out.append(
                     OpenAITextPart(
                         type: "image_url", imageURL: OpenAIImageURL(url: url)))
-            case "input_file", "input_audio":
+            case "input_file":
+                let fileData: String?
+                switch dict["file_data"] {
+                case .string(let value)?: fileData = value
+                case .object(let object)?:
+                    if case .string(let value)? = object["url"] {
+                        fileData = value
+                    } else {
+                        fileData = nil
+                    }
+                default: fileData = nil
+                }
+                let fileID: String?
+                if case .string(let value)? = dict["file_id"] {
+                    fileID = value
+                } else {
+                    fileID = nil
+                }
+                guard fileData != nil || fileID != nil else {
+                    throw ServerRequestError.invalid(
+                        message: "input_file requires file_data or file_id",
+                        param: param, code: "invalid_value")
+                }
+                var filename: String?
+                if case .string(let value)? = dict["filename"] { filename = value }
+                out.append(
+                    OpenAITextPart(
+                        type: "file", fileData: fileData, filename: filename,
+                        fileID: fileID))
+            case "input_audio":
                 throw ServerRequestError.invalid(
                     message: "\(type) parts are not supported",
                     param: param, code: "unsupported_content")

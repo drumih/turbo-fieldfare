@@ -44,21 +44,33 @@ package struct OpenAITextPart: Codable, Equatable, Sendable {
     package let text: String?
     package let imageURL: OpenAIImageURL?
     package let videoURL: OpenAIImageURL?
+    /// A document part: `file` (Chat Completions) or `input_file` (Responses).
+    /// `fileData` is a `data:` URL; `fileID` names an uploaded file this server
+    /// does not store, so it is refused rather than silently dropped.
+    package let fileData: String?
+    package let filename: String?
+    package let fileID: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, text
+        case type, text, filename
         case imageURL = "image_url"
         case videoURL = "video_url"
+        case fileData = "file_data"
+        case fileID = "file_id"
     }
 
     package init(
         type: String, text: String? = nil,
-        imageURL: OpenAIImageURL? = nil, videoURL: OpenAIImageURL? = nil
+        imageURL: OpenAIImageURL? = nil, videoURL: OpenAIImageURL? = nil,
+        fileData: String? = nil, filename: String? = nil, fileID: String? = nil
     ) {
         self.type = type
         self.text = text
         self.imageURL = imageURL
         self.videoURL = videoURL
+        self.fileData = fileData
+        self.filename = filename
+        self.fileID = fileID
     }
 }
 

@@ -98,6 +98,11 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
     /// install built without one; media then fails as a request error rather
     /// than opening a missing file.
     let visionAvailable: Bool
+    /// The install's video encoder, bound to its directory. Nil when the plugin
+    /// has no video path.
+    let encodeVideo: (@Sendable (Data) async throws -> EncodedVideo)?
+    /// The tokenizer token repeated for one video group's merged positions.
+    let videoPadToken: String
     // Long prompts are prefilled chunk by chunk — small enough to keep expert
     // reads tight.
     package nonisolated let prefillChunkTokens: Int
@@ -190,6 +195,8 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         encodeImage: (@Sendable (Data) throws -> EncodedMedia)? = nil,
         imagePadToken: String = "<|image_pad|>",
         visionAvailable: Bool = true,
+        encodeVideo: (@Sendable (Data) async throws -> EncodedVideo)? = nil,
+        videoPadToken: String = "<|video_pad|>",
         expertCacheSlots: Int,
         slots: Int,
         maxContext: Int,
@@ -222,6 +229,8 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         self.encodeImage = encodeImage
         self.imagePadToken = imagePadToken
         self.visionAvailable = visionAvailable
+        self.encodeVideo = encodeVideo
+        self.videoPadToken = videoPadToken
         self.prefillChunkTokens = prefillConfig.chunkTokens
         self.expertCacheSlots = expertCacheSlots
         self.maxContext = maxContext

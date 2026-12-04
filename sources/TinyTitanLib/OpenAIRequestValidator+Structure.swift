@@ -149,6 +149,7 @@ extension OpenAIRequestValidator {
     /// re-encoded at model resolution anyway; this bounds the decode before it
     /// allocates.
     static let maximumMediaBytes = 32 * 1024 * 1024
+    static let maximumDocumentBytes = 64 * 1024 * 1024
 
     static let imageDataMIMEs: Set<String> = ["image/png", "image/jpeg", "image/webp"]
 
@@ -163,7 +164,10 @@ extension OpenAIRequestValidator {
     /// fetched: the server is loopback and has no policy for outbound requests,
     /// so a client must send the bytes (the OpenAI and Anthropic SDKs base64 an
     /// attached file by default).
-    static func decodeDataURL(_ url: String, kind: String, mimes: Set<String>) throws -> Data {
+    static func decodeDataURL(
+        _ url: String, kind: String, mimes: Set<String>,
+        limit: Int = maximumMediaBytes
+    ) throws -> Data {
         guard url.hasPrefix("data:") else {
             throw invalid(
                 "\(kind) input must be a base64 data: URL; remote URLs are not fetched",
@@ -190,9 +194,9 @@ extension OpenAIRequestValidator {
                 "\(kind) data: URL payload is not valid base64",
                 "messages", "invalid_media")
         }
-        guard data.count <= maximumMediaBytes else {
+        guard data.count <= limit else {
             throw invalid(
-                "\(kind) payload is \(data.count) bytes; the limit is \(maximumMediaBytes)",
+                "\(kind) payload is \(data.count) bytes; the limit is \(limit)",
                 "messages", "invalid_media")
         }
         return data
@@ -220,7 +224,7 @@ extension OpenAIRequestValidator {
         let isPartsList: Bool
         if case .parts = content { isPartsList = true } else { isPartsList = false }
         var images: [Data] = []
-        let videos: [Data] = []  // video parts refuse above until TT-148 lands
+        var videos: [Data] = []
         for part in content.partsValue() {
             switch part.type {
             case "text":
@@ -249,9 +253,50 @@ extension OpenAIRequestValidator {
                 images.append(
                     try decodeDataURL(url, kind: "image", mimes: imageDataMIMEs))
                 if isPartsList { parts.append(.image) }
+            case "file", "input_file":
+                guard role != .system, role != .developer else {
+                    throw invalid(
+                        "system guidance cannot contain documents",
+                        "messages", "invalid_message")
+                }
+                guard part.fileID == nil else {
+                    throw ServerRequestError.unsupportedOperation(
+                        "file_id input is not supported; send file_data as a base64 data: URL")
+                }
+                guard let fileData = part.fileData else {
+                    throw invalid(
+                        "file content part has no file_data", "messages", "invalid_media")
+                }
+                let pdf = try decodeDataURL(
+                    fileData, kind: "PDF", mimes: ["application/pdf"],
+                    limit: maximumDocumentBytes)
+                let pages: [Data]
+                do {
+                    pages = try PDFPageRenderer.pageImages(data: pdf)
+                } catch {
+                    throw invalid(
+                        "PDF input: \(error)", "messages", "invalid_media")
+                }
+                for page in pages {
+                    images.append(page)
+                    if isPartsList { parts.append(.image) }
+                }
             case "video_url", "input_video":
-                throw ServerRequestError.unsupportedOperation(
-                    "video content is not implemented (TT-148)")
+                guard role != .system, role != .developer else {
+                    throw invalid(
+                        "system guidance cannot contain video",
+                        "messages", "invalid_message")
+                }
+                guard let url = part.videoURL?.url else {
+                    throw invalid(
+                        "video content part has no video_url",
+                        "messages", "invalid_media")
+                }
+                videos.append(
+                    try decodeDataURL(
+                        url, kind: "video", mimes: ["video/mp4"],
+                        limit: maximumDocumentBytes))
+                if isPartsList { parts.append(.video) }
             default:
                 throw invalid(
                     "unsupported content part type \(part.type)",

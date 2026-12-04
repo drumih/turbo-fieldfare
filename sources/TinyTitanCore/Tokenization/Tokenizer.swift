@@ -232,6 +232,7 @@ public struct GFTokenizer: @unchecked Sendable {
     public enum ContentPart: Codable, Sendable, Equatable {
         case text(String)
         case image
+        case video
     }
 
     public struct Message: Codable, Sendable, Equatable {

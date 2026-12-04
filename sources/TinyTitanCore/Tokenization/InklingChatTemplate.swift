@@ -103,6 +103,8 @@ package enum InklingChatTemplate {
                     out += header + "<|content_text|>" + text + "<|end_message|>"
                 case .image:
                     out += header + "<|content_image|><|unused_200054|><|end_message|>"
+                case .video:
+                    out += header + "<|content_image|><|unused_200054|><|end_message|>"
                 }
             }
         } else if let content = message.content {

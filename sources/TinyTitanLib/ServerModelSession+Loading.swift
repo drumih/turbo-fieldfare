@@ -335,6 +335,13 @@ extension ServerModelSession {
         } else {
             mediaEncoder = nil
         }
+        let videoEncoder: (@Sendable (Data) async throws -> EncodedVideo)?
+        if let encode = factory.encodeVideo {
+            let directory = modelDirectory
+            videoEncoder = { data in try await encode(directory, data) }
+        } else {
+            videoEncoder = nil
+        }
         let session = ServerModelSession(
             context: context,
             model: model,
@@ -356,6 +363,8 @@ extension ServerModelSession {
             imagePadToken: factory.imagePadToken ?? "<|image_pad|>",
             visionAvailable: factory.visionIsAvailable?(modelDirectory)
                 ?? (factory.encodeImage != nil),
+            encodeVideo: videoEncoder,
+            videoPadToken: factory.videoPadToken ?? "<|video_pad|>",
             expertCacheSlots: loadSlots,
             slots: effectiveSlots,
             // The runner's window, when its plan granted less than was asked

@@ -135,7 +135,8 @@ extension ServerModelSession {
             cacheRequest = request
             needsToolTemplate = false
         } else {
-            let prepared = try preparePrompt(request, renderTokenizer: renderTokenizer)
+            let prepared = try await preparePrompt(
+                request, renderTokenizer: renderTokenizer)
             promptIDs = prepared.promptIDs
             cacheRequest = prepared.cacheRequest
             needsToolTemplate = prepared.needsToolTemplate

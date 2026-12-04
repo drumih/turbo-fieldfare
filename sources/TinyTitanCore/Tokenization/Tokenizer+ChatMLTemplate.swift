@@ -24,6 +24,7 @@ extension GFTokenizer {
             switch part {
             case .text(let text): return text
             case .image: return "<|vision_start|><|image_pad|><|vision_end|>"
+            case .video: return "<|vision_start|><|video_pad|><|vision_end|>"
             }
         }.joined()
     }

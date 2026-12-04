@@ -124,6 +124,9 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
             },
             encodeImage: { directory, data in
                 try Qwen4VisionEncoder.encode(image: data, install: directory)
+            },
+            encodeVideo: { directory, data in
+                try await Qwen4VideoEncoder.encode(video: data, install: directory)
             })
     }
 

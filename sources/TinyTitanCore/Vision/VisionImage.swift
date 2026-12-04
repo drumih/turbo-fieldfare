@@ -53,6 +53,34 @@ package enum VisionImage {
         return RGB(bytes: rgb, width: width, height: height)
     }
 
+    /// One frame already decoded by a video reader.
+    package static func from(cgImage: CGImage) throws -> RGB {
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else {
+            throw VisionTowerError.badGeometry("decoded frame has no pixels")
+        }
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        guard
+            let context = CGContext(
+                data: &rgba, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+                    | CGBitmapInfo.byteOrder32Big.rawValue)
+        else {
+            throw VisionTowerError.io("cannot allocate the frame bitmap")
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var rgb = [UInt8](repeating: 0, count: width * height * 3)
+        for pixel in 0..<(width * height) {
+            rgb[pixel * 3] = rgba[pixel * 4]
+            rgb[pixel * 3 + 1] = rgba[pixel * 4 + 1]
+            rgb[pixel * 3 + 2] = rgba[pixel * 4 + 2]
+        }
+        return RGB(bytes: rgb, width: width, height: height)
+    }
+
     /// The processor's `smart_resize`: round each side to a multiple of
     /// `factor` (banker's rounding, as Python's `round`), then correct the area
     /// into [`minPixels`, `maxPixels`] while keeping the aspect ratio.

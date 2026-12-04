@@ -90,7 +90,7 @@ extension ServerModelSession {
     func preparePrompt(
         _ request: ValidatedChatRequest,
         renderTokenizer: GFTokenizer
-    ) throws -> (
+    ) async throws -> (
         promptIDs: [Int32],
         cacheRequest: ValidatedChatRequest,
         needsToolTemplate: Bool,
@@ -131,8 +131,9 @@ extension ServerModelSession {
                 stats: stats,
                 promptTokens: encoded.count)
         }
-        let expanded = try expandMedia(
-            promptIDs: encoded, tokenizer: renderTokenizer, images: request.images)
+        let expanded = try await expandMedia(
+            promptIDs: encoded, tokenizer: renderTokenizer,
+            images: request.images, videos: request.videos)
         guard expanded.ids.count < maxContext else {
             throw ServerRequestError.invalid(
                 message: "prompt exceeds the configured context",

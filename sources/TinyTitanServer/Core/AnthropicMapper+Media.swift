@@ -38,6 +38,29 @@ extension AnthropicMapper {
         }
     }
 
+    /// An Anthropic `document` block as a chat `file` part. Only a base64 PDF
+    /// is accepted; the validator renders its pages to images.
+    static func documentPart(
+        _ dict: [String: JSONValue], param: String
+    ) throws -> OpenAITextPart {
+        guard case .object(let source)? = dict["source"],
+            case .string(let kind)? = source["type"]
+        else {
+            throw invalid("document block requires a source with a type", param)
+        }
+        guard kind == "base64" else {
+            throw unsupported("document source \(kind) is not supported", param)
+        }
+        guard case .string(let media)? = source["media_type"],
+            media == "application/pdf",
+            case .string(let data)? = source["data"]
+        else {
+            throw invalid("document requires media_type application/pdf and data", param)
+        }
+        return OpenAITextPart(
+            type: "file", fileData: "data:application/pdf;base64,\(data)")
+    }
+
     /// Adjacent text blocks are joined the way the text-only path joined the
     /// whole message, so adding an image does not change the text around it.
     static func mergingText(_ parts: [OpenAITextPart]) -> [OpenAITextPart] {

@@ -111,6 +111,12 @@ public enum AnthropicMapper {
                     }
                     contentParts.append(try imagePart(dict, param: blockParam))
                     hasImage = true
+                case "document":
+                    guard message.role == "user" else {
+                        throw invalid("document blocks belong to user messages", blockParam)
+                    }
+                    contentParts.append(try documentPart(dict, param: blockParam))
+                    hasImage = true
                 case "tool_use":
                     guard message.role == "assistant" else {
                         throw invalid("tool_use blocks belong to assistant messages", blockParam)
@@ -144,7 +150,7 @@ public enum AnthropicMapper {
                     // Replayed thoughts from an earlier turn. TinyTitan never
                     // renders a model's prior thinking into its prompt.
                     continue
-                case "document", "search_result", "server_tool_use",
+                case "search_result", "server_tool_use",
                     "web_search_tool_result", "container_upload":
                     throw unsupported(
                         "\(type) blocks are not supported; this server is text-only", blockParam)
