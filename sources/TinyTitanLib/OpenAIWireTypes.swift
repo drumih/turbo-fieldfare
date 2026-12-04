@@ -61,10 +61,8 @@ package enum OpenAIMessageContent: Codable, Equatable, Sendable {
             return text
         case .parts(let parts):
             guard parts.allSatisfy({ $0.type == "text" && $0.text != nil }) else {
-                throw ServerRequestError.invalid(
-                    message: "only text content parts are supported",
-                    param: "messages",
-                    code: "unsupported_content")
+                throw ServerRequestError.unsupportedOperation(
+                    "image and video content (TT-148)")
             }
             return parts.compactMap(\.text).joined()
         }

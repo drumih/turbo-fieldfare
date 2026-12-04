@@ -90,7 +90,8 @@ public enum Inkling2NVFP4Plugin: EnginePlugin {
                     modelID: model.modelID, catalogID: model.modelID,
                     displayName: displayName,
                     family: model.family, weightBits: model.weightBits,
-                    sampling: model.sampling, reasoningControl: model.reasoningControl)
+                    sampling: model.sampling, reasoningControl: model.reasoningControl,
+                    contextLimit: 1_048_576)
             },
             validateReasoning: { _, thinking, effort in
                 guard let effort else { return }

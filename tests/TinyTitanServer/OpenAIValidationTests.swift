@@ -1296,4 +1296,43 @@ struct ServerArgumentTests {
         }
     }
 
+    @Test func aCatalogWindowMayReachTheEngineMaximum() throws {
+        // A catalog has no single native window; each entry clamps to its own
+        // contextLimit. Without this, a --models-dir server could not offer
+        // Qwen 4's 1M window even though its install declares it.
+        let arguments = try ServerArguments.parse([
+            "--models-dir", "models", "--model", "qwen4-35b",
+            "--max-context", "1048576",
+        ])
+        #expect(arguments.maxContext == 1_048_576)
+        // A single-model server still validates against that install's
+        // manifest, where 1M has to be declared.
+        #expect(throws: ServerArgumentError.self) {
+            try ServerArguments.parse([
+                "--model", "/nonexistent", "--max-context", "1048576",
+            ])
+        }
+    }
+
+    @Test func mediaContentPartsAreRefusedWithTheVisionPointer() throws {
+        let data = Data(
+            #"""
+            {"model":"m","messages":[{"role":"user","content":[
+              {"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}},
+              {"type":"text","text":"describe"}
+            ]}]}
+            """#.utf8)
+        let request = try JSONDecoder().decode(OpenAIChatRequest.self, from: data)
+        do {
+            _ = try OpenAIRequestValidator.validate(request, modelID: "m")
+            Issue.record("an image part was accepted by a text-only build")
+        } catch let error as ServerRequestError {
+            guard case .unsupportedOperation(let operation) = error else {
+                Issue.record("unexpected error \(error)")
+                return
+            }
+            #expect(operation.contains("TT-148"))
+        }
+    }
+
 }

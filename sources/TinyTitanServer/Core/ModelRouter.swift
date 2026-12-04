@@ -94,7 +94,8 @@ extension ModelRouter {
                 modelDirectory: entry.path,
                 thinking: reasoning.thinking,
                 reasoningEffort: reasoning.effort,
-                mtpModelDirectory: nil)
+                mtpModelDirectory: nil,
+                maxContext: min(arguments.maxContext, entry.contextLimit ?? arguments.maxContext))
             return try await plan.makeSession(
                 reusingContext: try await metal.context(),
                 factory: EngineFactories.gpuFactory(directoryURL: entry.path))

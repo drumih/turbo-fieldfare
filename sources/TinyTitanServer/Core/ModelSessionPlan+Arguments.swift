@@ -22,11 +22,12 @@ extension ModelSessionPlan {
         modelDirectory: URL,
         thinking: ModelThinkingMode,
         reasoningEffort: ModelReasoningEffort?,
-        mtpModelDirectory: URL?
+        mtpModelDirectory: URL?,
+        maxContext: Int? = nil
     ) -> ModelSessionPlan {
         ModelSessionPlan(
             modelDirectory: modelDirectory,
-            maxContext: arguments.maxContext,
+            maxContext: maxContext ?? arguments.maxContext,
             maxContextExplicit: arguments.maxContextExplicit,
             // MTP overrides the requested width inside `sessionSlots`.
             slots: arguments.sessionSlots,

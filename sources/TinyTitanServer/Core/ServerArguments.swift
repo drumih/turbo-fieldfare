@@ -359,7 +359,14 @@ public struct ServerArguments: Equatable, Sendable {
                     "--models-dir cannot be combined with \(conflict.why)")
             }
         }
-        let nativeCeiling = RuntimeLimits.nativeContextCeiling(forModelDirectory: model)
+        // A catalog has no single install to read a native window from: each
+        // entry carries its own `contextLimit`, and the router clamps the
+        // server window to it. Validate the requested rung against the engine
+        // maximum here, not against one arbitrary install's manifest.
+        let nativeCeiling =
+            modelsDirectory == nil
+            ? RuntimeLimits.nativeContextCeiling(forModelDirectory: model)
+            : RuntimeLimits.maximumContextTokens
         if ropeScalingMode == .yarn {
             if !maxContextWasSet {
                 maxContext = RuntimeLimits.defaultYaRNContextTokens
@@ -369,11 +376,15 @@ public struct ServerArguments: Equatable, Sendable {
                     "YaRN --max-context must be one of \(Self.supportedYaRNContextRungsHelp)")
             }
             // A rung at or below the install's own native window is not an
-            // extension; Qwen 4's 1M window makes 1M a native rung.
-            guard maxContext > nativeCeiling else {
-                throw ServerArgumentError.invalid(
-                    "--max-context \(maxContext) is within the model's native "
-                        + "\(nativeCeiling)-token window; use --rope-scaling none")
+            // extension; Qwen 4's 1M window makes 1M a native rung. A catalog
+            // has no single install, so the per-model engine guard owns this
+            // and the loader clamps the window to each entry's contextLimit.
+            if modelsDirectory == nil {
+                guard maxContext > nativeCeiling else {
+                    throw ServerArgumentError.invalid(
+                        "--max-context \(maxContext) is within the model's native "
+                            + "\(nativeCeiling)-token window; use --rope-scaling none")
+                }
             }
         } else {
             let allowedNative = RuntimeLimits.supportedNativeContextTokens(ceiling: nativeCeiling)

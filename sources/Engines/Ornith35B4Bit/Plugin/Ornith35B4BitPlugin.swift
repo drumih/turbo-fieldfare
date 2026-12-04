@@ -167,7 +167,8 @@ public enum Ornith35B4BitPlugin: EnginePlugin {
             sampling: SamplingProfile(
                 temperature: sampling.temperature, topK: sampling.topK, topP: sampling.topP,
                 minP: sampling.minP, presencePenalty: sampling.presencePenalty, thinking: nil),
-            reasoningControl: coreControl(identity.family.reasoningControl))
+            reasoningControl: coreControl(identity.family.reasoningControl),
+            contextLimit: 262_144)
     }
 
     static func preview(_ directory: URL, requestedChunk: Int?) throws -> EngineSessionPreview {

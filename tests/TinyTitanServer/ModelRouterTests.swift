@@ -281,6 +281,21 @@ struct ModelRouterTests {
     /// The model's card, not the server's historical off, decides an omitted
     /// mode. An explicit choice still wins, and a model that declares no
     /// default keeps off.
+    /// A server-wide 1M window is clamped per entry: Qwen 4 can declare 1M,
+    /// while an install whose manifest caps at 32K keeps 32K. The loader gets
+    /// the clamped value too, so the engine never asks for a window its
+    /// manifest does not own.
+    @Test func aCatalogWindowIsClampedPerModel() throws {
+        let router = try ModelRouter(
+            catalog: Fixture.catalog, initialModelID: Fixture.alpha.id,
+            reasoning: .off, maximumContext: 1_048_576,
+            loader: { entry, _ in
+                RoutedStubModel(id: entry.id, log: RoutingEventLog(), gate: nil, delay: nil)
+            })
+        #expect(router.servedModel(named: Fixture.small.id)?.maximumContext == Fixture.smallContext)
+        #expect(router.servedModel(named: Fixture.flash.id)?.maximumContext == 1_048_576)
+    }
+
     @Test func aModelThatDeclaresThinkingByDefaultGetsItWhenUnchosen() throws {
         let router = try Fixture.router(
             reasoning: .off, reasoningExplicit: false, log: RoutingEventLog())
