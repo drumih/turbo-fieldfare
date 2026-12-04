@@ -18,9 +18,9 @@ Due to the significant resources required to maintain this performance
 advantage, TinyTitan will narrow its focus to its current LLM
 installations for long-term support:
 
+- **Qwen 4 35B A3B** 
 - **Inkling 2 Mini** — Original and Unsloth weights
 - **Ornith 1.5 35B A3B**
-- **Qwen 4 35B A3B**
 
 Qwen 4 Flash will be fully supported by TinyTitan Datacenter (2-8 Mac cluster).
 
