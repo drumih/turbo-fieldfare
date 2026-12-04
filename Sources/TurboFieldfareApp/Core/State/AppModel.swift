@@ -288,15 +288,19 @@ public final class AppModel {
         // a CLI or server operator, not to someone using the app, where it was
         // one more setting whose effect no figure on screen could show.
         // `keepReady` remains available through AppRuntimeOptions for those.
+        let availableSlots = AppRuntimeOptions.availableSlotCounts(on: hostMemoryBytes)
+        let admittedSlots = availableSlots.contains(settings.expertCacheSlots)
+            ? settings.expertCacheSlots
+            : (availableSlots.last ?? 16)
         self.runtimeOptions = AppRuntimeOptions(
-            expertCacheSlots: settings.expertCacheSlots,
+            expertCacheSlots: admittedSlots,
             prefillEnabled: settings.prefillEnabled,
             expertPrefetchEnabled: settings.expertPrefetchEnabled,
             rdadvisePolicy: settings.rdadvisePolicy,
             visionResidencyPolicy: .onDemand)
         let admitted = Self.admittedContext(settings.contextTokens,
                                             hostMemoryBytes: hostMemoryBytes,
-                                            expertCacheSlots: settings.expertCacheSlots)
+                                            expertCacheSlots: admittedSlots)
         self.maxContextTokens = admitted.tokens
         self.contextClampNotice = admitted.notice
         self.temperature = settings.temperature
@@ -359,6 +363,11 @@ public final class AppModel {
     /// What the Context picker may offer on this Mac.
     public var contextOptions: [AppContextLengthOption] {
         AppContextLengthOption.available(on: hostMemoryBytes, expertCacheSlots: runtimeOptions.expertCacheSlots)
+    }
+
+    /// What the Slots picker may offer on this Mac.
+    public var availableSlotCounts: [Int] {
+        AppRuntimeOptions.availableSlotCounts(on: hostMemoryBytes)
     }
 
     /// The caption under the Context picker when admission is hiding rows.

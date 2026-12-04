@@ -322,7 +322,7 @@ struct InspectorView: View {
                 Picker("Slots", selection: Binding(
                     get: { model.runtimeOptions.expertCacheSlots },
                     set: { model.setExpertCacheSlots($0) })) {
-                    ForEach(AppRuntimeOptions.allowedSlotCounts, id: \.self) { slots in
+                    ForEach(model.availableSlotCounts, id: \.self) { slots in
                         Text(AppRuntimeOptions.slotsLabel(for: slots)).tag(slots)
                     }
                 }
