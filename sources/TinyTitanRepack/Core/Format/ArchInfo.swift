@@ -247,6 +247,10 @@ struct ArchInfo: Sendable, Equatable {
         "qwen4_omni_moe", "qwen4_omni", "qwen4_flash",
         // A text-only export may state the inner spelling at the root.
         "qwen4_omni_moe_text", "qwen4_omni_text", "qwen4_flash_text",
+        // The 35B-A3B release declares `qwen4_moe` (its text config
+        // `qwen4_moe_text`): the same graph as `qwen4_omni_moe` at its own
+        // geometry, with the vision tower excluded by the planner.
+        "qwen4_moe", "qwen4_moe_text",
     ]
 
     static func load(configPath: String, maxBytes: UInt64 = maxConfigBytes) throws -> ArchInfo {
@@ -291,7 +295,7 @@ struct ArchInfo: Sendable, Equatable {
             path: configPath,
             detail: "unsupported model_type (expected qwen3_5_moe, "
                 + "qwen3_5_mtp, qwen3_5_dense, qwen4_exp, qwen4_omni_moe, "
-                + "qwen4_omni or qwen4_flash)")
+                + "qwen4_omni, qwen4_flash, qwen4_moe or qwen4_flash)")
     }
 
 }

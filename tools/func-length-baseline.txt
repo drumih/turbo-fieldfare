@@ -17,3 +17,9 @@ sources/Engines/Qwen38FlashNext/Runtime/Generation/RawCompletionHelpers.swift:ru
 sources/Engines/Qwen38FlashNext/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: reference restoration: verbatim copy of the audited historical Qwen runtime function
 sources/Engines/Qwen38FlashNext/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: reference restoration: verbatim copy of the audited historical Qwen runtime function
 sources/Engines/Qwen38FlashNext/Runtime/Inference/RealForwardRunner+QSA.swift:encodeQSAEntryAndSelect: reference restoration with the same fail-hard capture changes as Ornith
+sources/Engines/Qwen4_35B/Runtime/Inference/RealForwardRunner+QSA.swift:encodeQSAEntryAndSelect: verbatim copy of the audited Qwen38FlashNext function into the Qwen 4 plugin (TT-149)
+sources/TinyTitanRepack/Core/Format/ArchInfo+Loaders+Qwen4.swift:loadQwen4Flash: one field-per-line config loader; the 35B contract call joined it (TT-149)
+sources/Engines/Qwen4_35B/Kernels/Attention/Attention.swift:encodeSplit: reference restoration: verbatim copy of the audited historical Qwen runtime function (TT-149 plugin copy)
+sources/Engines/Qwen4_35B/Runtime/Generation/RawCompletionHelpers.swift:runStreamingMTPCompletion: reference restoration: retained runtime dependency; the Qwen 4 plugin refuses MTP (TT-149)
+sources/Engines/Qwen4_35B/Runtime/Inference/Model+SchemaValidation.swift:validateLayerTensors: reference restoration: verbatim copy of the audited historical Qwen runtime function (TT-149)
+sources/Engines/Qwen4_35B/Runtime/Inference/RealForwardRunner+PrefillProjection.swift:encodeAffineProjection: reference restoration: verbatim copy of the audited historical Qwen runtime function (TT-149)

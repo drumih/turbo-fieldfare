@@ -355,9 +355,10 @@ linters:
   input.
 - `func-length` — no function over 120 lines without an inline `lint:allow-long
   <reason>`. The ratchet file `tools/func-length-baseline.txt` carries the
-  audited exemptions (19 rows: 9 from the formatter sweep that expanded
+  audited exemptions (25 rows: 9 from the formatter sweep that expanded
   their bodies, and 4 verbatim copies of >120-line engine functions into the
-  shipped GPU variant, and 6 reference-restoration/capture rows; the as-is GGUF decoder's
+  shipped GPU variant, and 6 reference-restoration/capture rows, and 6 TT-149
+  plugin-copy rows for the Qwen 4 engine; the as-is GGUF decoder's
   AUD-025 row was dropped when its pipeline split into per-layer helpers, and
   the four dense-GPU copies left with that engine), and the gate fails on a stale
   exemption row as well as on a new offender.

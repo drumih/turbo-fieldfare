@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Convert Qwen/Qwen3.8-Flash-Next into an affine snapshot TinyTitanRepack imports.
+"""Convert a Qwen Flash-lineage checkpoint into an affine snapshot TinyTitanRepack imports.
+
+`--model` selects the checkpoint (`MODELS`): Qwen/Qwen3.8-Flash-Next and
+Qwen/Qwen4-35B-A3B, the same hybrid graph at two geometries. The Qwen 4
+release ships its tokenizer sidecar under `tokenizer-compat/` (its README
+calls that directory backward compatibility for Jinja ecosystems; the BPE
+vocabulary is the Qwen3.5 series' own, which is what lets the runtime's
+tokenizer reader take it unchanged).
 
 Why this exists: the installed 4-bit model came from a third-party MLX repack.
 TinyTitan does not need one. It needs an affine group-64 layout, and it can produce
@@ -79,24 +86,46 @@ except ImportError as exc:  # pragma: no cover - environment, not logic
         "   selects the interpreter that tools/install_models.sh runs these\n"
         "   files with, and this file does not read it)"
     )
-REPO = "Qwen/Qwen3.8-Flash-Next"
+# One entry per supported checkpoint: repo, the commit whose weights every
+# install receipt records (None keeps the Qwen3.8 install's `main`-tracked
+# behaviour, which predates pinning), and the subdirectory the tokenizer
+# sidecar files live in ("" when they sit at the repo root).
+MODELS = {
+    "qwen38flashnext": ("Qwen/Qwen3.8-Flash-Next", None, ""),
+    "qwen4-35b": (
+        "Qwen/Qwen4-35B-A3B",
+        "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+        "tokenizer-compat",
+    ),
+}
+REPO = ""
+COMMIT = "main"
+TOKENIZER_DIR = ""
 # `HF_ENDPOINT` (the Hub's own variable) and `--endpoint` point every fetch at a
 # mirror. The path below the host is the Hub's -- `/<repo>/resolve/main/<file>`
 # for weights and `/<repo>/raw/main/<file>` for the small JSON ones -- so a
 # mirror that serves that layout works unchanged, and no provider-specific code
 # is needed for one.
 HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
-BASE = f"{HF_ENDPOINT}/{REPO}/resolve/main"
+BASE = f"{HF_ENDPOINT}/resolve/main"
+
+
+def select_model(name: str) -> None:
+    global REPO, COMMIT, TOKENIZER_DIR
+    repo, commit, tokenizer_dir = MODELS[name]
+    REPO = repo
+    COMMIT = commit or "main"
+    TOKENIZER_DIR = tokenizer_dir
 
 
 def raw_url(remote: str) -> str:
     """The mirror's URL for one of the repo's small text files."""
-    return f"{HF_ENDPOINT}/{REPO}/raw/main/{remote}"
+    return f"{HF_ENDPOINT}/{REPO}/raw/{COMMIT}/{remote}"
 
 
 def endpoint_base(endpoint: str) -> str:
     """The weights base URL for a Hub endpoint or mirror."""
-    return f"{endpoint.rstrip('/')}/{REPO}/resolve/main"
+    return f"{endpoint.rstrip('/')}/{REPO}/resolve/{COMMIT}"
 
 
 GROUP_SIZE = 64
@@ -1320,18 +1349,19 @@ TOKENIZER_FILES = (
 def fetch_tokenizer(out: Path, logger: ChecksumLogger | None = None) -> None:
     """Copy the tokenizer beside the weights, so the snapshot stands alone."""
     for name, required in TOKENIZER_FILES:
-        url = f"{BASE}/{name}"
+        remote = f"{TOKENIZER_DIR}/{name}" if TOKENIZER_DIR else name
+        url = f"{BASE}/{remote}"
         result = subprocess.run(
             ["curl", "-sfL", "--max-time", "300", url], capture_output=True, check=False
         )
         if result.returncode != 0 or not result.stdout:
             if required:
                 raise SystemExit(
-                    f"cannot fetch {name} from {REPO}; the snapshot would be rejected at repack"
+                    f"cannot fetch {remote} from {REPO}; the snapshot would be rejected at repack"
                 )
             continue
         if logger is not None:
-            logger.log_bytes("INPUT", result.stdout, name)
+            logger.log_bytes("INPUT", result.stdout, remote)
         write_bytes_atomic(out / name, result.stdout)
         print(f"  {name} ({len(result.stdout) / 1e6:.2f} MB)")
 
@@ -1391,6 +1421,36 @@ def read_json_file(path: Path) -> dict | None:
     except (OSError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def verify_checkpoint_contract(config: dict, text_config: dict) -> None:
+    """Fail fast on the assumptions this converter bakes in, from the source.
+
+    Three are hard-coded and must be checked against the checkpoint's own
+    config rather than trusted: the fused indexer query rows the
+    `index_qk_proj` split depends on, the single PLE layer `ple_constants`
+    derives (`ple_layer_index` there is the position within `ple_layer_ids`,
+    and this converter always derives the first), and the Flash lineage's
+    model_type spellings.
+    """
+    rows = text_config.get("indexer_n_heads", 0) * text_config.get("indexer_head_dim", 0)
+    if rows and rows != INDEXER_QUERY_ROWS:
+        raise SystemExit(
+            f"indexer query rows: config says {rows}, this converter splits "
+            f"index_qk_proj at {INDEXER_QUERY_ROWS}; the split would put the "
+            "wrong rows in each projection"
+        )
+    ple_ids = text_config.get("ple_layer_ids", [])
+    if len(ple_ids) != 1:
+        raise SystemExit(
+            f"ple_layer_ids {ple_ids}: this converter derives constants for one PLE layer only"
+        )
+    model_type = config.get("model_type")
+    if model_type not in ("qwen4_exp", "qwen4_moe"):
+        raise SystemExit(
+            f"model_type {model_type!r}: this converter converts the Qwen "
+            "Flash lineage (qwen4_exp, qwen4_moe)"
+        )
 
 
 def constants_match(previous: dict | None, constants: dict) -> bool:
@@ -1510,6 +1570,12 @@ def reusable_table_path(reuse: Path, constants: dict) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--model",
+        choices=sorted(MODELS),
+        default="qwen38flashnext",
+        help="which checkpoint to convert (pinned repo and commit)",
+    )
     ap.add_argument("--plan", action="store_true")
     ap.add_argument(
         "--bits",
@@ -1571,7 +1637,7 @@ def main() -> int:
         "/<repo>/raw/main/<file> for the small JSON files",
     )
     args = ap.parse_args()
-
+    select_model(args.model)
     global HF_ENDPOINT, BASE, REST_BF16, REST_8BIT
     if args.rest_bf16 and args.rest_8bit:
         ap.error("--rest-bf16 and --rest-8bit are exclusive")
@@ -1663,6 +1729,7 @@ def main() -> int:
 
     config = fetch_json(args.config, "config.json")
     text_config = config["text_config"]
+    verify_checkpoint_contract(config, text_config)
     work = args.work or (args.output.parent / "qwen38-shards")
     work.mkdir(parents=True, exist_ok=True)
     args.output.mkdir(parents=True, exist_ok=True)

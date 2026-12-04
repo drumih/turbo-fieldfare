@@ -92,9 +92,83 @@ struct Qwen4FlashArchInfoTests {
         for spelling in [
             "qwen4_omni_moe", "qwen4_omni", "qwen4_flash",
             "qwen4_omni_moe_text", "qwen4_omni_text", "qwen4_flash_text",
+            "qwen4_moe", "qwen4_moe_text",
         ] {
             let a = try Self.load(Self.configJSON(modelType: spelling))
             #expect(a.family == .qwen4flash, "\(spelling)")
+        }
+    }
+
+    /// The published 35B-A3B geometry (pinned sha `c06f0c19`), which shares
+    /// the Flash graph with the 120B at its own width.
+    private static func configJSON35B(
+        overrides: [String: Any] = [:]
+    ) throws -> Data {
+        var layerTypes: [String] = []
+        for i in 0..<40 {
+            layerTypes.append((i + 1) % 4 == 0 ? "full_attention" : "linear_attention")
+        }
+        var text: [String: Any] = [
+            "hidden_size": 2048, "num_hidden_layers": 40,
+            "num_attention_heads": 16, "num_key_value_heads": 2,
+            "head_dim": 256, "vocab_size": 248_320,
+            "num_experts": 256, "num_experts_per_tok": 8,
+            "moe_intermediate_size": 512,
+            "shared_expert_intermediate_size": 512,
+            "linear_num_key_heads": 16, "linear_num_value_heads": 32,
+            "linear_key_head_dim": 128, "linear_value_head_dim": 128,
+            "linear_conv_kernel_dim": 4,
+            "hc_count": 4, "hc_lowrank": 256,
+            "indexer_n_heads": 4, "indexer_kv_heads": 1,
+            "indexer_head_dim": 128, "indexer_budget": 2048,
+            "indexer_compress_ratio": 4,
+            "ple_layer_ids": [2], "ple_embed_dim": 2048,
+            "ple_conv_kernel_size": 4, "ngram_size": 3,
+            "ngram_vocab_size_base": 10_000_000, "heads_per_ngram": 8,
+            "make_ngram_vocab_size_divisible_by": 512,
+            "hidden_act": "silu", "output_gate_type": "sigmoid",
+            "tie_word_embeddings": false, "layer_types": layerTypes,
+            "rope_parameters": [
+                "rope_theta": 10_000_000.0,
+                "partial_rotary_factor": 0.25,
+            ],
+        ]
+        for (k, v) in overrides { text[k] = v }
+        let root: [String: Any] = [
+            "model_type": "qwen4_moe",
+            "text_config": text,
+            "quantization": ["group_size": 64, "bits": 4, "mode": "affine"],
+        ]
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
+    @Test("The 35B-A3B geometry parses into qwen4flash with its own contract")
+    func parses35BGeometry() throws {
+        let a = try Self.load(Self.configJSON35B())
+        #expect(a.family == .qwen4flash)
+        #expect(a.hiddenSize == 2048)
+        #expect(a.numLayers == 40)
+        #expect(a.numExperts == 256)
+        #expect(a.topKExperts == 8)
+        #expect(a.moeIntermediateSize == 512)
+        #expect(a.numHeads == 16)
+        #expect(a.linearNumVHeads == 32)
+        #expect(a.hcLowRank == 256)
+        #expect(a.pleLayerIndices == [1])
+        #expect(a.pleVocabSizeBase == 10_000_000)
+        #expect(a.pleHeadsPerNgram == 8)
+        #expect(a.fullAttentionLayerMask.filter { $0 == 1 }.count == 10)
+    }
+
+    @Test("A config claiming the 35B shape must match it")
+    func contractRejects35BMismatch() {
+        #expect(throws: (any Error).self) {
+            _ = try Self.load(
+                Self.configJSON35B(overrides: ["num_experts_per_tok": 10]))
+        }
+        #expect(throws: (any Error).self) {
+            _ = try Self.load(
+                Self.configJSON35B(overrides: ["ngram_vocab_size_base": 20_000_000]))
         }
     }
 

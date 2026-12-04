@@ -572,3 +572,14 @@ the facade in P1.
 - **Drift between the app and the library.** If the CLI/server stop exercising a
   facade path, the library rots. The rule "the product is the app" is what keeps
   the surface honest; a library-only code path is a smell to be removed.
+
+### Decision 2026-12-04 (TT-149): the allowlist re-measured onto main
+
+`tools/library-facade-baseline.txt` was two rows behind `main`:
+`GenerationTypes.generatedTokenIDs` and `ModelDescriptor.vocabularySize` are
+`public let` in the tree but missing from the allowlist, so the
+`library-facade` gate failed on a clean checkout and CI's production-gates job
+went red on commits that did not touch the facade (first seen on
+`4a64301f`). Both declarations were already shipped to an embedder — being on
+`main` is the promise — so the allowlist is re-measured to record them
+(`FACADE_UPDATE=1`) rather than narrowing the surface. No declaration changed.

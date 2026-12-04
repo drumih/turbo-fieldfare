@@ -152,6 +152,20 @@ let package = Package(
             path: "sources/Engines/Qwen38FlashNext",
             swiftSettings: tinytitanLanguageStandard
         ),
+        // TT-149: Qwen 4 35B-A3B from its own verified `.ssdai` install —
+        // routed experts 4-bit, everything else 8-bit, fp16 n-gram table.
+        // The Flash-lineage runtime, copied per the plugin rule, claiming the
+        // `.qwen4flash` family's 35B geometry only.
+        .target(
+            name: "Qwen4_35B",
+            dependencies: [
+                "TinyTitanCore", "TinyTitanFormat", "TinyTitanKernelsC",
+                .product(name: "Tokenizers", package: "swift-transformers"),
+                "TinyTitanPluginAPI",
+            ],
+            path: "sources/Engines/Qwen4_35B",
+            swiftSettings: tinytitanLanguageStandard
+        ),
         .target(
             name: "Ornith35B4Bit",
             dependencies: [
@@ -216,7 +230,8 @@ let package = Package(
             name: "TinyTitanVariants",
             dependencies: [
                 "TinyTitanCore", "TinyTitanLib",
-                "Ornith35B4Bit", "Qwen38FlashNext", "Inkling2GGUFQ4", "Inkling2NVFP4",
+                "Ornith35B4Bit", "Qwen38FlashNext", "Qwen4_35B",
+                "Inkling2GGUFQ4", "Inkling2NVFP4",
                 "TinyTitanPluginAPI", "TemplatePlugin",
             ],
             path: "sources/TinyTitanVariants",
@@ -418,6 +433,12 @@ let package = Package(
             name: "Qwen38FlashNextTests",
             dependencies: ["Qwen38FlashNext", "TinyTitanCore", "TinyTitanPluginAPI"],
             path: "tests/Engines/Qwen38FlashNext",
+            swiftSettings: tinytitanLanguageStandard
+        ),
+        .testTarget(
+            name: "Qwen4_35BTests",
+            dependencies: ["Qwen4_35B", "TinyTitanCore", "TinyTitanPluginAPI"],
+            path: "tests/Engines/Qwen4_35B",
             swiftSettings: tinytitanLanguageStandard
         ),
         .testTarget(

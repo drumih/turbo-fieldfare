@@ -128,6 +128,7 @@ sources/TinyTitanLib/GenerationTypes.swift:let:completionTokens
 sources/TinyTitanLib/GenerationTypes.swift:let:decodeSeconds
 sources/TinyTitanLib/GenerationTypes.swift:let:decodeStopReason
 sources/TinyTitanLib/GenerationTypes.swift:let:description
+sources/TinyTitanLib/GenerationTypes.swift:let:generatedTokenIDs
 sources/TinyTitanLib/GenerationTypes.swift:let:id
 sources/TinyTitanLib/GenerationTypes.swift:let:name
 sources/TinyTitanLib/GenerationTypes.swift:let:name
@@ -159,6 +160,7 @@ sources/TinyTitanLib/ModelDescriptor.swift:let:contextWindow
 sources/TinyTitanLib/ModelDescriptor.swift:let:expertCacheBytes
 sources/TinyTitanLib/ModelDescriptor.swift:let:family
 sources/TinyTitanLib/ModelDescriptor.swift:let:id
+sources/TinyTitanLib/ModelDescriptor.swift:let:vocabularySize
 sources/TinyTitanLib/ModelDescriptor.swift:let:weightBytes
 sources/TinyTitanLib/ModelDescriptor.swift:struct:ModelDescriptor
 sources/TinyTitanLib/Session.swift:actor:Session

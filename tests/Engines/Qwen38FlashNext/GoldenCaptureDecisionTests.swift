@@ -167,7 +167,8 @@ import TinyTitanCore
             let up = try Data(
                 contentsOf: directory.appendingPathComponent(
                     "pos3/moe_layer2_slot\(slot)_up.f32"))
-            #expect(gate.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 } } == expectedGate)
+            #expect(
+                gate.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 } } == expectedGate)
             #expect(up.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 } } == expectedUp)
         }
         #expect(throws: GoldenCaptureError.self) {

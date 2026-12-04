@@ -317,6 +317,7 @@ check_golden() {  # <install dir> <golden target>
 # --publish greps the release notes for, so a bare `8` would match almost any
 # notes and make the requirement meaningless.
 check_golden ornith-1.5_35B_A3B_4Bit ornith-4
+check_golden qwen4-35b-a3b_4E8R qwen4-4e8r
 check_golden inkling-2-mini_GGUF-Q4 inkling2-gguf-q4
 check_golden inkling-2-mini_NVFP4 inkling2-nvfp4
 

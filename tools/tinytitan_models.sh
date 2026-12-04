@@ -60,6 +60,7 @@ TINYTITAN_CLIENTS=(
 # shellcheck disable=SC2034  # consumed by install_models.sh and the installer's menu
 TINYTITAN_MODEL_CHOICES=(
   "ornith15|Ornith 1.5 35B-A3B|4|19.5|Recommended. The shipped 35B-A3B at 4-bit; the model every release is verified against."
+  "qwen4-35b|Qwen 4 35B-A3B 4E-8R|4|60|Qwen 4 35B-A3B: routed experts 4-bit, rest 8-bit, fp16 n-gram table (TT-149)."
   "inkling-q4-k-xl-unsloth|Inkling 2 Mini UD-Q4_K_XL (Unsloth)|4|16.5|Unsloth UD-Q4_K_XL (Q8 resident, faster). Streams directly via TinyTitanRepack."
   "inkling2mini|Inkling 2 Mini|4|18.2|Original Hugging Face checkpoint (BF16 resident). Streams directly via TinyTitanRepack."
 )
@@ -133,6 +134,13 @@ tinytitan_resolve_model() {
       TINYTITAN_MODEL_FAMILY=qwen36
       TINYTITAN_MODEL_ENGINES=gpu
       TINYTITAN_MODEL_THINKING="off,on" ;;
+    qwen4-35b|qwen4|qwen4-35b-a3b)
+      TINYTITAN_MODEL_KEY=qwen4-35b
+      TINYTITAN_MODEL_STEM="qwen4-35b-a3b_4E8R"
+      TINYTITAN_MODEL_LABEL="Qwen 4 35B-A3B 4E-8R"
+      TINYTITAN_MODEL_FAMILY=qwen4flash
+      TINYTITAN_MODEL_ENGINES=gpu
+      TINYTITAN_MODEL_THINKING="off,on" ;;
     inkling-q4-k-xl-unsloth|inkling_Q4_K_XL_Unsloth|inkling_q4_k_xl_unsloth|inkling2-ud-q4-k-xl-unsloth|inkling2-gguf-q4|inkling2-q4|inkling-2-mini-gguf-q4)
       TINYTITAN_MODEL_KEY=inkling-q4-k-xl-unsloth
       TINYTITAN_MODEL_STEM="inkling-2-mini_GGUF-Q4"
@@ -149,7 +157,7 @@ tinytitan_resolve_model() {
       TINYTITAN_MODEL_ENGINES=gpu
       TINYTITAN_MODEL_THINKING="off,low,medium,high,xhigh" ;;
     *)
-      echo "unknown AI model: ${1:-} (ornith|inkling-q4-k-xl-unsloth|inkling2mini)" >&2
+      echo "unknown AI model: ${1:-} (ornith|qwen4-35b|inkling-q4-k-xl-unsloth|inkling2mini)" >&2
       return 2 ;;
   esac
 }
@@ -196,6 +204,10 @@ tinytitan_install_key() {
     ornith-1.5_35B_A3B)
       [[ "${2:-4}" == "4" ]] || return 1
       printf '%s\n' "ornith15"
+      return 0 ;;
+    qwen4-35b-a3b_4E8R)
+      [[ "${2:-4}" == "4" ]] || return 1
+      printf '%s\n' "qwen4-35b"
       return 0 ;;
     inkling-2-mini_GGUF-Q4)
       [[ "${2:-4}" == "4" ]] || return 1
@@ -293,7 +305,7 @@ tinytitan_model_port() {
 # Every model this checkout knows about, for help text and for the fallback
 # list when the server cannot report its catalog. One list: the catalog is
 # still the source of what is installed.
-TINYTITAN_ALL_MODELS=(ornith inkling-q4-k-xl-unsloth inkling2mini)
+TINYTITAN_ALL_MODELS=(ornith qwen4-35b inkling-q4-k-xl-unsloth inkling2mini)
 
 # --- Installed models, from the server's catalog -----------------------
 #

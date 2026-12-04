@@ -173,7 +173,7 @@ extension RealForwardRunner {
                 d: d,
                 f: f,
                 topK: topK,
-            rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
+                rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
         } else {
             try encodeDecodeRoutedPhase1Full(
                 cb,
@@ -183,7 +183,7 @@ extension RealForwardRunner {
                 d: d,
                 f: f,
                 topK: topK,
-            rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
+                rawGate: rawGateUp?.gate, rawUp: rawGateUp?.up)
         }
         completionClock?.track(cb)
         cb.commit()

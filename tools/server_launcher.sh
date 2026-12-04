@@ -12,7 +12,7 @@
 #
 #   <client>   server (default), or one of the coding clients:
 #              codex, claude, qwen, opencode, zed
-#   <model>    an install key (ornith, inkling-q4-k-xl-unsloth, inkling2mini)
+#   <model>    an install key (ornith, qwen4-35b, inkling-q4-k-xl-unsloth, inkling2mini)
 #              optionally followed by a width (4; every shipped row is 4-bit), or
 #              a catalog id such as ornith-1.5-35b-a3b_4-Bit, which names its own
 #              width. The installer's key spelling works here too (ornith15):

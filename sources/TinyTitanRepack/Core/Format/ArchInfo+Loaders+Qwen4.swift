@@ -13,8 +13,7 @@ extension ArchInfo {
     /// text-only. The tensor contract is copied from the 3.8 preview and is a
     /// separate loader so the two can diverge. Every field is read from the
     /// config; nothing is inferred. The vision and audio towers are never
-    /// repacked, and their tensors are excluded by the planner's
-    /// `isMultimodalTensorName`.
+    /// repacked (the planner's `isMultimodalTensorName` excludes them).
     static func loadQwen4Flash(
         configPath: String,
         tc: [String: Any],
@@ -134,6 +133,7 @@ extension ArchInfo {
             routerNormTopK: (tc["norm_topk_prob"] as? Bool) ?? true,
             quantGroupSize: group)
         try crossCheckQwen4Flash(arch, configPath: configPath)
+        try crossCheckProductionQwen4Flash35B(arch, configPath: configPath)
         return arch
     }
 

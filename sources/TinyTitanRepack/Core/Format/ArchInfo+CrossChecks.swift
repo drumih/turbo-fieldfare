@@ -44,6 +44,54 @@ extension ArchInfo {
         }
     }
 
+    /// Production Qwen 4 35B-A3B contract (the `qwen4_moe` checkpoint, pinned
+    /// sha `c06f0c19`): the same Flash graph as `qwen4_omni_moe` at its own
+    /// geometry — hidden 2048 / 40 layers, 256 experts at top-8, a 512-wide
+    /// expert and shared expert, 16 Q / 2 KV heads, GDN 16 K / 32 V heads,
+    /// hyper-connections 4 x 256, a PLE n-gram block on one layer and ten
+    /// full-attention layers on the every-4th cadence. The fields are read
+    /// from the checkpoint's `text_config`; a config that matches the
+    /// production shape must agree on every one, which is the failure a
+    /// silent re-shape would otherwise produce. Other shapes are exempt, as
+    /// for the 120B check above.
+    static func crossCheckProductionQwen4Flash35B(
+        _ a: ArchInfo,
+        configPath: String
+    ) throws {
+        guard a.hiddenSize == 2048, a.numLayers == 40 else { return }
+        var problems: [String] = []
+        func want(_ ok: Bool, _ what: String) { if !ok { problems.append(what) } }
+        want(a.numExperts == 256, "num_experts 256")
+        want(a.topKExperts == 8, "num_experts_per_tok 8")
+        want(a.moeIntermediateSize == 512, "moe_intermediate_size 512")
+        want(a.intermediateSize == 512, "shared_expert_intermediate_size 512")
+        want(a.vocabSize == 248_320, "vocab_size 248320")
+        want(a.numHeads == 16 && a.numKVHeads == 2, "16 Q / 2 KV heads")
+        want(a.headDim == 256, "head_dim 256")
+        want(
+            a.linearNumKHeads == 16 && a.linearNumVHeads == 32,
+            "GDN 16 K / 32 V heads")
+        want(
+            a.hcCount == 4 && a.hcLowRank == 256,
+            "hyper-connections 4 x 256")
+        want(
+            a.indexerBudget == 2048 && a.indexerCompressRatio == 4,
+            "indexer budget 2048 / compress 4")
+        want(
+            a.fullAttentionLayerMask.filter { $0 == 1 }.count == 10,
+            "10 full-attention layers")
+        want(a.pleLayerIndices == [1], "ple_layer_ids [2] (1-based)")
+        want(a.pleVocabSizeBase == 10_000_000, "ngram_vocab_size_base 10000000")
+        want(a.pleHeadsPerNgram == 8, "heads_per_ngram 8")
+        guard problems.isEmpty else {
+            throw RepackError.configJsonInvalid(
+                path: configPath,
+                detail: "qwen4_moe config does not match the supported "
+                    + "Qwen 4 35B-A3B contract: expected "
+                    + problems.joined(separator: ", "))
+        }
+    }
+
     /// Production Qwen3.5-MoE 35B-A3B contract (mirrors the runtime's
     /// `ArchConfig.qwen36_35B_A3B`; the repack target has no dependency on the
     /// runtime module). A config that matches the production shape
