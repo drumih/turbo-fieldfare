@@ -354,6 +354,8 @@ extension ServerModelSession {
             prefillConfig: loadPlan.prefillConfiguration,
             encodeImage: mediaEncoder,
             imagePadToken: factory.imagePadToken ?? "<|image_pad|>",
+            visionAvailable: factory.visionIsAvailable?(modelDirectory)
+                ?? (factory.encodeImage != nil),
             expertCacheSlots: loadSlots,
             slots: effectiveSlots,
             // The runner's window, when its plan granted less than was asked

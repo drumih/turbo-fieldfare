@@ -15,9 +15,9 @@ extension ServerModelSession {
         promptIDs: [Int32], tokenizer: GFTokenizer, images: [Data]
     ) throws -> (ids: [Int32], media: MediaEmbeddings?) {
         guard !images.isEmpty else { return (promptIDs, nil) }
-        guard let encodeImage else {
+        guard visionAvailable, let encodeImage else {
             throw ServerRequestError.unsupportedOperation(
-                "the served model has no vision encoder (TT-148)")
+                "the served model has no vision install (TT-148)")
         }
         guard let padID = tokenizer.tokenizer.convertTokenToId(imagePadToken) else {
             throw ServerRequestError.invalid(

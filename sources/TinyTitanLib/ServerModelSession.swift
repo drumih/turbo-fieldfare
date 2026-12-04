@@ -93,6 +93,11 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
     let encodeImage: (@Sendable (Data) throws -> EncodedMedia)?
     /// The tokenizer token repeated for one image's merged positions.
     let imagePadToken: String
+    /// Whether the install actually carries the vision sidecar the encoder
+    /// needs. A plugin can expose an encoder and still answer false here for an
+    /// install built without one; media then fails as a request error rather
+    /// than opening a missing file.
+    let visionAvailable: Bool
     // Long prompts are prefilled chunk by chunk — small enough to keep expert
     // reads tight.
     package nonisolated let prefillChunkTokens: Int
@@ -184,6 +189,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         prefillConfig: PrefillRuntimeConfig,
         encodeImage: (@Sendable (Data) throws -> EncodedMedia)? = nil,
         imagePadToken: String = "<|image_pad|>",
+        visionAvailable: Bool = true,
         expertCacheSlots: Int,
         slots: Int,
         maxContext: Int,
@@ -215,6 +221,7 @@ package actor ServerModelSession: ServerInferenceBackend, PromptTokenCounting, P
         self.prefillConfig = prefillConfig
         self.encodeImage = encodeImage
         self.imagePadToken = imagePadToken
+        self.visionAvailable = visionAvailable
         self.prefillChunkTokens = prefillConfig.chunkTokens
         self.expertCacheSlots = expertCacheSlots
         self.maxContext = maxContext
