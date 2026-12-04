@@ -615,7 +615,7 @@ install_one() {
         if [[ ! -f "$snap/model.safetensors.index.json" ]]; then
           echo "downloading and converting $preset (~114 GB fetch) -> $snap"
           "$python" "$ROOT/tools/prepare_qwen38.py" --model "$preset" --bits "$width" \
-              --rest-8bit --output "$snap" \
+              --rest-8bit --fetch-workers 4 --output "$snap" \
               --work "$WORK/${preset}-shards" \
               --checksum-log "$checksum_log" || return 1
         fi
