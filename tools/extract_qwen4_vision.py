@@ -21,6 +21,7 @@ import concurrent.futures
 import json
 import pathlib
 import struct
+import subprocess
 import sys
 import urllib.request
 
@@ -36,12 +37,27 @@ MERGE_GAP = 1 << 20
 
 
 def fetch(url: str, start: int, end: int) -> bytes:
-    request = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end}"})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        data = response.read()
-    if len(data) != end - start + 1:
-        raise RuntimeError(f"{url}: range {start}-{end} returned {len(data)} bytes")
-    return data
+    result = subprocess.run(
+        [
+            "curl",
+            "-sfL",
+            "--retry",
+            "3",
+            "--retry-all-errors",
+            "--max-time",
+            "1800",
+            "-r",
+            f"{start}-{end}",
+            url,
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"{url}: range {start}-{end} failed (curl {result.returncode})")
+    if len(result.stdout) != end - start + 1:
+        raise RuntimeError(f"{url}: range {start}-{end} returned {len(result.stdout)} bytes")
+    return result.stdout
 
 
 def shard_header(shard: str) -> tuple[int, dict]:
@@ -53,6 +69,7 @@ def shard_header(shard: str) -> tuple[int, dict]:
 
 
 def main() -> int:
+    global REPO, REVISION
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument(
@@ -62,7 +79,6 @@ def main() -> int:
         "--revision", default=REVISION, help="pinned revision (default: the Qwen 4 pin)"
     )
     args = parser.parse_args()
-    global REPO, REVISION
     REPO = args.repo
     REVISION = args.revision
 

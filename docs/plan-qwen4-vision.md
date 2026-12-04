@@ -1,9 +1,20 @@
 # Qwen 4 35B-A3B vision and video — implementation plan
 
-Status: **not implemented**. The text route is in qualification (TT-149); this
-document is the engine program that would add the checkpoint's multimodal input.
-It is not a manifest switch: the install currently carries no vision tensor, the
-server is text-only, and no ViT/preprocessing/embedding-injection code exists.
+Status: **weights retained, encoder not implemented**. The text route is
+qualified (TT-149); this document is the engine program that adds the
+checkpoint's multimodal input.
+It is not a manifest switch: the server is still text-only and no
+ViT/preprocessing/embedding-injection code exists. Phase 1 is done for all three
+shipped vision models (2026-12-04):
+
+| Model | Extracted sidecar | Tensors / size |
+| --- | --- | --- |
+| Qwen 4 35B-A3B | `models/qwen4-35b-a3b_4E8R/vision/` | 333 / 0.89 GB |
+| Ornith 1.5 35B-A3B | `models/.vision/ornith-1.5-35b-a3b/` | 333 / 0.89 GB |
+| Inkling 2 Mini | `models/.vision/inkling-2-mini/` | 422 / 0.64 GB |
+
+Each directory has `vision_weights.safetensors` and `vision_manifest.json`
+(name, shape, source shard). The text receipts do not attest these sidecars.
 
 ## What the checkpoint ships
 
