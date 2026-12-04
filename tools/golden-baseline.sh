@@ -367,7 +367,7 @@ for t in "${targets[@]+"${targets[@]}"}"; do
     qwen4|qwen4-4e8r) dir="qwen4-35b-a3b_4E8R"; file="qwen4-35b-a3b-4e8r.txt"; q=4 ;;
     inkling-q4-k-xl-unsloth|inkling2-q4|inkling2-gguf-q4) dir="inkling-2-mini_GGUF-Q4"; file="inkling-2-mini-gguf-q4.txt"; q=4 ;;
     inkling2mini|inkling2-nvfp4) dir="inkling-2-mini_NVFP4"; file="inkling-2-mini-nvfp4.txt"; q=4 ;;
-    *) echo "unknown target: $t (ornith-4, inkling2-gguf-q4, inkling2-nvfp4)" >&2
+    *) echo "unknown target: $t (ornith-4, qwen4, inkling2-gguf-q4, inkling2-nvfp4)" >&2
        status=1; continue ;;
   esac
   model="$ROOT/models/$dir"

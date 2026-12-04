@@ -1,9 +1,18 @@
 # Qwen 4 35B-A3B — plugin, reasoning, and context record
 
-Status: **text route in qualification** (TT-149). The engine plugin and the
-conversion/install plumbing are on `main`; the install, golden baseline,
-api-feature-check, and performance record are the remaining gates. Vision and
-video are **not** implemented — see the last section.
+Status: **qualified text route on this M3** (TT-149). The plugin, conversion,
+install, golden baseline, API matrix and 12G measurements are done; vision and
+video remain **not implemented** — see the last section.
+
+Measured on the installed `models/qwen4-35b-a3b_4E8R` (61.2 GB, 49 hashed
+files, receipt verified):
+
+| Gate | Result |
+| --- | --- |
+| Golden | `benchmark/golden/qwen4-35b-a3b-4e8r.txt` (96 greedy tokens), re-check byte-identical |
+| api-feature-check | **10/10** (plain, stream, tools, streamed tools, follow-up, stop, JSON schema, thinking, Anthropic tools, Responses tools) |
+| 12G / 256K | **8.39 tok/s** decode, `ram target=12.00G cache=4.22G slots=64 kv=3.44G resident=3.30G estimate=10.96G` |
+| 1M native | loads and generates; 4-bit KV floor **12.59G** (3.30 resident + 8.77 KV + 0.53 eight-slot cache); 7.4 tok/s; the 12G target is 0.59G below the floor, announced by the `ram warning` line |
 
 ## Checkpoint and geometry
 
@@ -102,8 +111,28 @@ and require golden identity (or zero top-1 divergence) before a sidecar ships.
 The export command is:
 
 ```bash
-tools/ane_sidecars.sh --try-unmeasured --max-history 8192 qwen4-35b-a3b_4E8R
+tools/ane_sidecars.sh --try-unmeasured --max-history 4096 qwen4-35b-a3b_4E8R
 ```
+
+**Measured 2026-12-04: no-go on quality, despite a speed win.** The exporter
+produced a 4096-token sidecar for all ten full-attention layers
+(`aneCompileVerified`, `selectionFolded` true); the NumPy verifier accepted it,
+including the folded QSA mask. The bridge initially failed on the split tail —
+it expected a fused `out` while the sidecar returns `attn`/`gate` — and the
+split-tail path was ported from Ornith (`qDim`, `stagingGate`, GPU gate/wo).
+With that, the ANE arm ran:
+
+| Prompt | GPU prefill | ANE prefill | Ratio |
+| --- | ---: | ---: | ---: |
+| 6,010 tokens | 194.8 s | 151.8 s | **1.28×** |
+| 13,806 tokens | 536.9 s | 468.8 s | **1.15×** |
+
+The greedy output is not identical: at 13,806 tokens the GPU stops after two
+tokens with `None`, while the ANE arm emits eight different tokens and runs to
+the limit. The project's quality rule therefore rejects the sidecar even though
+it is faster; it is kept as `ane_prefill-rejected` and the normal walk continues
+to skip `qwen4flash`. A future attempt has to make the fp16 attention tail
+token-identical, not just faster.
 
 The normal walk skips `qwen4flash` while it is unmeasured so an unverified
 sidecar cannot be installed by the onboarding step. The experiment must be

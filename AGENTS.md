@@ -19,8 +19,8 @@ installs** (Q4_K_XL GGUF and NVFP4), each served by its own TPP/1 plugin; the
 engines for Qwen 3.6, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna and
 the dense Qwen 3.5 family left the tree with TT-142. **Qwen 4 35B-A3B is the
 fourth route, added in TT-149** (experts 4-bit / rest 8-bit / fp16 n-gram table,
-text-only) and is in qualification: its install, golden and performance record
-are not on disk yet. This clone restores only
+text-only) and is qualified on the M3: install verified, golden identical,
+api-feature-check 10/10, 8.4 tok/s at 12G/256K; 1M loads at a 12.59G floor. This clone restores only
 `Qwen38FlashNext` as a reference-only, unqualified route that refuses MTP. **The README is the authority on which checkpoints
 and widths are supported** — it changes more often than this file, so do not
 treat any list here as the current matrix. Ornith 1.5 4-bit is the default

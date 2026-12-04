@@ -365,7 +365,9 @@ def main() -> int:
             )
         folded, kept = selection_mask(t, budget, ratio, args.seed)
         expected_folded = reference(normed, weights, geom, folded, t)
-        got_folded = model_ml.predict({"normed": normed, "mask": folded.astype(np.float16)})["out"]
+        got_folded = graph_output(
+            model_ml.predict({"normed": normed, "mask": folded.astype(np.float16)})
+        )
         got_folded = np.asarray(got_folded, dtype=np.float32).reshape(expected_folded.shape)
         base = float(np.abs(expected_folded).mean())
         folded_error = float(np.abs(got_folded - expected_folded).mean() / base * 100.0)

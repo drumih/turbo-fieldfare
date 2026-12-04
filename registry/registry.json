@@ -46,11 +46,20 @@
           "target": "Qwen4_35B",
           "bits": 4,
           "engine": "gpu",
-          "shipped": false,
-          "installedSizeBytes": null,
-          "sourceSizeBytes": null,
-          "qualification": null,
-          "recipeNote": "converted by tools/prepare_qwen38.py --bits 4 --rest-8bit (routed experts 4-bit, rest 8-bit, fp16 n-gram table); MTP refused (TT-149)"
+          "shipped": true,
+          "installedSizeBytes": 62120031312,
+          "sourceSizeBytes": 113664855284,
+          "qualification": {
+            "goldenSHA256": "ff1761959aee8101208122ad1d047020b7c09d64b4182a937b905debe3ccd640",
+            "decodeTokS": 8.39,
+            "prefillTokS": null,
+            "ttftS": null,
+            "memoryCeilingBytes": null,
+            "terminalBench": null,
+            "hardware": "Apple M3 MacBook Pro 24 GB",
+            "date": "2026-12-04"
+          },
+          "recipeNote": "converted by tools/prepare_qwen38.py --bits 4 --rest-8bit (routed experts 4-bit, rest 8-bit, fp16 n-gram table); MTP refused (TT-149). 12G/256K measured 8.39 tok/s; native 1M loads with a 12.59G floor at 4-bit KV; ANE prefill 1.28x faster at 6K but non-identical greedy output, rejected on quality"
         }
       ]
     },
