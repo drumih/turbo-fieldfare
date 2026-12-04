@@ -1230,16 +1230,26 @@ struct ServerArgumentTests {
         #expect(chatRequest.reasoningEffort == "medium")
     }
 
-    @Test func serverArgumentsGateEffortOnThinking() throws {
+    @Test func serverArgumentsTreatEffortAsThinkingUnlessExplicitlyOff() throws {
         let parsed = try ServerArguments.parse([
             "--model", "model.ssdai",
             "--thinking", "on",
             "--reasoning-effort", "medium",
         ])
         #expect(parsed.reasoningEffort == .medium)
+        // An effort is a request to think: it turns thinking on when the
+        // operator did not say otherwise.
+        let effortOnly = try ServerArguments.parse([
+            "--model", "model.ssdai",
+            "--reasoning-effort", "medium",
+        ])
+        #expect(effortOnly.thinkingMode == .on)
+        #expect(effortOnly.reasoningEffort == .medium)
+        // An explicit off beside it is a conflict.
         #expect(throws: ServerArgumentError.self) {
             try ServerArguments.parse([
                 "--model", "model.ssdai",
+                "--thinking", "off",
                 "--reasoning-effort", "medium",
             ])
         }
