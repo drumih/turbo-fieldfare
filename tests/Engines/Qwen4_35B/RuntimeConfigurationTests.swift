@@ -80,6 +80,16 @@ struct Qwen4RuntimeConfigurationTests {
         #expect(short < fourBit / 10)
     }
 
+    @Test func theRunnerKeepsThePlannedPrefillChunk() throws {
+        // The runner's PLE and hyper-connection buffers are sized from
+        // `prefillChunkTokens`; a rebuilt configuration used the 128 default
+        // while the session advertised 2048, and any prompt between the two
+        // failed with "PLE prefill gather ... exceeds the 128-row buffer".
+        let planned = try RuntimeConfiguration(prefillChunkTokens: 2_048)
+        let runner = try Qwen4Flash35BPlugin.runnerRuntime(from: planned)
+        #expect(runner.prefillChunkTokens == 2_048)
+    }
+
     @Test func hostStreamingCountsTheArenaNotJustTheWindow() {
         let arch = ArchConfig.qwen4Flash
         let windowed = Qwen4Flash35BPlugin.contextCacheBytes(

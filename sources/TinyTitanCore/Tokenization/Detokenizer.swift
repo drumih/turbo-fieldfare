@@ -84,6 +84,28 @@ package struct GFByteLevelDecoderConfiguration: Sendable {
         return Self(addedTokens: result)
     }
 
+    /// Reclassify the ChatML control markers a tokenizer marks `special` as
+    /// literal decoder barriers.
+    ///
+    /// Qwen 4's compat tokenizer declares `<tool_call>`, `<tool_response>`,
+    /// `<think>` and their closers as special tokens; the runtime's streaming
+    /// parser recognises them by their text, and `GFDetokenizer` filters a
+    /// special ID to the empty string. Treating those IDs as literal text is
+    /// what lets the same parser read a Qwen 4 stream; the turn/stop markers
+    /// stay special so they are never emitted into the answer.
+    package func treatingChatMLControlMarkersAsText() -> Self {
+        let literals: Set<String> = [
+            "<tool_call>", "</tool_call>",
+            "<tool_response>", "</tool_response>",
+            "<think>", "</think>",
+        ]
+        var result = self.addedTokens
+        for (id, added) in result where literals.contains(added.content) && added.special {
+            result[id] = AddedToken(content: added.content, special: false)
+        }
+        return Self(addedTokens: result)
+    }
+
     /// Compatibility initializer for callers that construct `GFTokenizer`
     /// directly instead of loading its sidecar. Production loads always use
     /// `load(from:tokenizer:)`, which validates every added token.

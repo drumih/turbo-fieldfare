@@ -105,13 +105,11 @@ public enum Qwen4Flash35BPlugin: EnginePlugin {
         guard let runtime = configuration as? RuntimeConfiguration else {
             throw MetalError.invalidState("the Qwen 4 35B runner requires its planned runtime")
         }
-        return try RuntimeConfiguration(
-            forceLogitsHead: true,
-            decodeExpertExecution: runtime.decodeExpertExecution,
-            expertIOSynchronization: runtime.expertIOSynchronization,
-            expertIOSubmission: runtime.expertIOSubmission,
-            expertIOTimeline: runtime.expertIOTimeline,
-            kvCachePrecision: runtime.kvCachePrecision)
+        // The planned runtime carries every sized field the runner allocates
+        // from -- most importantly `prefillChunkTokens`, which sizes the PLE
+        // and hyper-connection row buffers. Rebuilding it here silently reset
+        // that to the 128-token default while the session advertised 2048.
+        return runtime
     }
 
     static func loadModel(

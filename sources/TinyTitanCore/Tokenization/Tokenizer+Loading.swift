@@ -109,12 +109,14 @@ extension GFTokenizer {
         let underlying = try await AutoTokenizer.from(modelFolder: folder)
         let decoder = try GFByteLevelDecoderConfiguration.load(
             from: folder.appendingPathComponent("tokenizer.json"),
-            tokenizer: underlying)
+            tokenizer: underlying
+        ).treatingChatMLControlMarkersAsText()
         return try GFTokenizer(
             tokenizer: underlying,
             byteLevelDecoderConfiguration: decoder,
             thinkingMode: thinkingMode,
-            reasoningEffort: reasoningEffort)
+            reasoningEffort: reasoningEffort,
+            chatTemplateOverride: GFTokenizer.toolTemplateOverride(in: folder))
     }
 
     private static func hasTokenizerJSON(in folder: URL, fileManager: FileManager) -> Bool {

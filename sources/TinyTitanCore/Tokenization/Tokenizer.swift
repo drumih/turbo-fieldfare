@@ -91,6 +91,11 @@ public struct GFTokenizer: @unchecked Sendable {
     /// (`add_generation_prompt` with thinking disabled) when available,
     /// falling back to the pinned constant otherwise (R6).
     package let generationSuffix: String
+    /// The bundled tool template with the Qwen 4 `for call in` identifier
+    /// renamed. The Swift Jinja parser reserves `call`; the reference template
+    /// uses it as a loop variable inside `render_tool_calls`, which is only
+    /// parsed when tools are supplied.
+    package let chatTemplateOverride: String?
 
     @usableFromInline
     package let tokenizer: any Tokenizer
@@ -112,10 +117,12 @@ public struct GFTokenizer: @unchecked Sendable {
         tokenizer: any Tokenizer,
         byteLevelDecoderConfiguration: GFByteLevelDecoderConfiguration,
         thinkingMode: ModelThinkingMode = .off,
-        reasoningEffort: ModelReasoningEffort? = nil
+        reasoningEffort: ModelReasoningEffort? = nil,
+        chatTemplateOverride: String? = nil
     ) throws {
         self.tokenizer = tokenizer
         self.byteLevelDecoderConfiguration = byteLevelDecoderConfiguration
+        self.chatTemplateOverride = chatTemplateOverride
 
         let resolved = try Self.resolveSpecialTokens(
             tokenizer, reasoningEffort: reasoningEffort)
@@ -414,7 +421,7 @@ public struct GFTokenizer: @unchecked Sendable {
         }
         return try tokenizer.applyChatTemplate(
             messages: upstreamMessages,
-            chatTemplate: nil,
+            chatTemplate: chatTemplateOverride.map(ChatTemplateArgument.literal),
             addGenerationPrompt: true,
             truncation: false,
             maxLength: nil,

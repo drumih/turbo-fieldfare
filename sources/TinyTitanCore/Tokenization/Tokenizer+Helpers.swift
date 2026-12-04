@@ -11,6 +11,28 @@ import Tokenizers
 // `validateStreamingDecoder` and `resolveChatMLTokens`.
 extension GFTokenizer {
 
+    /// The bundled tool template, with a Qwen 4 identifier renamed.
+    ///
+    /// The reference template uses `{% for call in tool_calls %}`; `call` is
+    /// a Jinja reserved word in the Swift parser, which raises "Expected
+    /// identifier but found call" only when the macro is rendered. Renaming
+    /// the loop variable and its three uses in memory keeps the install and
+    /// its receipt untouched.
+    static func toolTemplateOverride(in folder: URL) -> String? {
+        let url = folder.appendingPathComponent("chat_template.jinja")
+        guard
+            let data = try? BoundedMetadataRead.read(fileAt: url, maxBytes: 1 << 20),
+            let text = String(data: data, encoding: .utf8)
+        else { return nil }
+        guard text.contains("for call in") else { return text }
+        return
+            text
+            .replacingOccurrences(of: "for call in", with: "for tool_call_item in")
+            .replacingOccurrences(of: "call is mapping", with: "tool_call_item is mapping")
+            .replacingOccurrences(of: "call.get(", with: "tool_call_item.get(")
+            .replacingOccurrences(of: "call.id", with: "tool_call_item.id")
+    }
+
     /// The Jinja context shared by every bundled-template render: the binary
     /// switch always, plus the effort override only when one is active (an
     /// absent key selects the template's own default level).
