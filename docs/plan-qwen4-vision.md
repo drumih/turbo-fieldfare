@@ -1,8 +1,9 @@
 # Qwen 4 35B-A3B vision and video — implementation plan
 
-Status: **image input live on Qwen 4 (API 11/11); Ornith shares the same tower;
-Inkling's class-token tower is ported and reference-exact; video not
-implemented**. The 4E-16R text route is qualified. Phase 1 is done for all
+Status: **image input live on Qwen 4 and Ornith (both API 11/11); video
+preprocessing and the tower's temporal path are reference-exact; the video wire
+path is not implemented; Inkling's class-token tower and marker are verified
+and its installs are downloading**. The 4E-16R text route is qualified. Phase 1 is done for all
 three shipped vision models, and phases 2–5 are done for the Qwen/Ornith
 geometry (2026-12-04):
 
@@ -70,12 +71,21 @@ greedy comparison still matches.
 The live check passed on 2026-12-04: `api-feature-check.py --media` sent a red
 64×64 PNG to the Qwen 4 route and got "Red" (11/11 overall).
 
-Still open: **Ornith's install** (the plugin is wired to the same tower and
-waits on the 19.5 GB download), **Inkling's prompt marker** (its tower and
-encoder are verified, but its chat protocol uses
-`<|content_image|><|unused_200054|><|end_message|>` rather than the Qwen
-marker, so the wire path needs its own dialect), and video frame sampling and
-temporal packing (video parts are refused with a precise error).
+Still open: **Inkling installs** (the class-token tower, its marker block and
+the pad expansion are verified; the Q4 and NVFP4 downloads are in progress),
+**video frame sampling, timestamped markers and per-group injection** (the
+preprocessing and per-frame attention are reference-exact), and a Metal/ANE
+tower.
+
+### Install defect found and fixed (2026-12-04)
+
+`prepare_agentworld.py` fetched the tokenizer to **stdout**, so curl's retry
+appended a second response to a partial one: the Ornith install received a
+20.3 MB invalid `tokenizer.json` from the published 12.8 MB file (raw control
+byte at 6.4 MB), and the server refused to load. The install's tokenizer was
+replaced with the published file, the manifest entry re-hashed and the receipt
+re-issued; the fetcher now writes to a file (truncated per retry) and parses
+every JSON file before adopting it.
 
 ## What the checkpoint ships
 

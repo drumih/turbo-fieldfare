@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "The one inventory of supported (model, quantization) pairs: the four routes the matrix has (three shipped, Qwen 4 35B-A3B in qualification), each served by its own TPP/1 plugin (TT-142, 2026-11-27; TT-149, 2026-12-04). The engines for the other families a converter still knows (Qwen 3.6/3.8, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna) are not routes and are not listed here. `shipped` marks a variant with a captured `qualification` record: Ornith 1.5 35B-A3B 4-bit and both Inkling 2 Mini installs have one; Qwen 4 35B-A3B 4E-16R is being requalified, so its row is `shipped: false`. `target` names the SwiftPM engine target, and `unshippedTargets` lists engine targets in the tree with no supported install: the dense family left it in TT-142 slice (b) (2026-11-28). A row there must exist and must not be registered as a variant, so the list cannot quietly hide a shipped engine. Qwen38FlashNext is a reference-only restoration for the qwen3.8-flash-next-8bitrest install; it is not a shipped or qualified route and MTP is refused.",
+  "note": "The one inventory of supported (model, quantization) pairs: the four routes the matrix has (all four shipped), each served by its own TPP/1 plugin (TT-142, 2026-11-27; TT-149, 2026-12-04). The engines for the other families a converter still knows (Qwen 3.6/3.8, KAT-Coder, AgentWorld, Ornith 122B/8-bit, Laguna) are not routes and are not listed here. `shipped` marks a variant with a captured `qualification` record: Ornith 1.5 35B-A3B 4-bit and both Inkling 2 Mini installs have one; Qwen 4 35B-A3B 4E-16R is qualified, and its row carries the 4E-16R measurements. `target` names the SwiftPM engine target, and `unshippedTargets` lists engine targets in the tree with no supported install: the dense family left it in TT-142 slice (b) (2026-11-28). A row there must exist and must not be registered as a variant, so the list cannot quietly hide a shipped engine. Qwen38FlashNext is a reference-only restoration for the qwen3.8-flash-next-8bitrest install; it is not a shipped or qualified route and MTP is refused.",
   "models": [
     {
       "modelID": "ornith-1.5-35b",
@@ -28,7 +28,8 @@
             "terminalBench": null,
             "hardware": "Apple M3 MacBook Pro 24 GB",
             "date": "2026-11-25"
-          }
+          },
+          "recipeNote": "routed experts 4-bit, bf16 rest, converted by tools/prepare_agentworld.py (TT-149). api-feature-check 11/11 including image input (a red PNG answers \"Red\"); the vision sidecar lives in vision/ and is not part of the text receipt."
         }
       ]
     },
