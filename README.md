@@ -11,20 +11,13 @@
 # TinyTitan — Project Update & Long-Term Support
 
 > [!IMPORTANT]
-> **v7.5.1 is shipping in a few hours.** It adds:
+> **v7.6 LTS is now available.** It ships full multimodal support across all 3 models / 4 installs:
 >
-> - **Qwen 4 35B-A3B** — the 4E-16R install: routed experts 4-bit, every other
->   weight at the checkpoint's bf16, fp16 n-gram table, native 1M context.
-> - **Image input** — native vision for Qwen 4 and Ornith 1.5 35B-A3B through
->   the OpenAI, Anthropic and Responses surfaces.
-> - **Video input** — frames are sampled, packed into temporal patches and
->   injected into the same vision path.
-> - **PDF input** — each page is rendered at up to 4K and read as an image, so
->   text pages, scans, charts and diagrams all reach the model. There is no
->   native PDF tensor path; the page image is the input.
->
-> The existing Ornith and Inkling routes keep their text APIs; see the
-> benchmark notes below for the measured numbers.
+> - **Qwen 4 35B-A3B (`4E-16R`)** — routed experts 4-bit, bf16 rest, fp16 n-gram table, native 1M context, live **image**, **video**, and **PDF** input.
+> - **Ornith 1.5 35B-A3B (4-bit)** — live **image**, **video**, and **PDF** input.
+> - **Inkling 2 Mini (UD-Q4_K_XL & NVFP4)** — live **image** and **PDF** input (bare `<|unused_200054|>` marker + `MediaEmbeddings` injection), plus the 8-slot/1M prefetch-eviction fix.
+> - **TPP/1.2 plugin contract** — explicit `imageInput`, `videoInput`, and `pdfInput` capability declarations with `media-contract` conformance enforcement across all built-in plugins.
+> - **Updated OpenCode config** — all 4 models with max context, reasoning modes, and multimodal modalities.
 
 For several months, **TinyTitan** has consistently outperformed
 established LLM inference engines such as `llama.cpp` by **20–25%**
@@ -73,8 +66,9 @@ Measured on a base 8-core M3 MacBook Pro with 24 GB (`--ram-budget 14G`, 256 gre
 **Qwen 4 35B-A3B (post-7.5, TT-149/TT-150):** the shipped recipe is now
 4-bit routed experts / **bf16 rest** / fp16 n-gram table. Image input is live
 (native ViT, image decode/resize, embedding injection, OpenAI/Anthropic/
-Responses image parts; `api-feature-check --media` 11/11). v7.5.1 adds video
-and PDF input on the same route. The 4E-16R build measures **6.21 tok/s** at
+Responses image parts; `api-feature-check --media` 11/11). v7.6 LTS adds live
+video and PDF input on Qwen 4 and Ornith, and live image and PDF input on both
+Inkling 2 Mini installs. The 4E-16R build measures **6.21 tok/s** at
 `--ram-budget 12G --max-context 262144 --kv-bits 8` (40 slots), with a
 **15.06G** 1M floor at 4-bit KV; its golden is byte-identical on re-check and
 `api-feature-check` is **11/11**, including image input. The ANE prefill sidecar is faster but produces a
