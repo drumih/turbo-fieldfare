@@ -182,7 +182,7 @@ def per_expert_plan() -> dict[str, dict[str, "np.ndarray"]]:
     }
 
 
-TOKENIZER_BODY = b"{}  // served by the test mirror\n"
+TOKENIZER_BODY = b'{"_served_by": "test mirror"}\n'
 
 
 def checkpoint_files(shards: dict[str, dict[str, "np.ndarray"]], num_experts: int):
