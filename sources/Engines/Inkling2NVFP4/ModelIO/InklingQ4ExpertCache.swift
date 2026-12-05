@@ -267,7 +267,19 @@ package final class InklingQ4ExpertCache {
             if !loads.isEmpty {
                 // Free slots first, then the least recently used ones; slots
                 // this round uses were just stamped with the current tick.
-                let victims = evictionOrder(layer: layer).prefix(loads.count)
+                var victims = evictionOrder(layer: layer).prefix(loads.count)
+                if victims.count < loads.count {
+                    // When all remaining slots have in-flight prefetches (e.g.
+                    // at 8 slots under 1M context), wait for them to land before
+                    // evicting rather than failing the request.
+                    for slot in 0..<slotCount {
+                        if let group = landing[layer][slot] {
+                            group.wait()
+                            landing[layer][slot] = nil
+                        }
+                    }
+                    victims = evictionOrder(layer: layer).prefix(loads.count)
+                }
                 guard victims.count == loads.count else {
                     throw MetalError.invalidState("no free expert slot in layer \(layer)")
                 }
