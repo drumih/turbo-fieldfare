@@ -70,9 +70,10 @@ package final class InklingQ4Runner: EngineRunner, @unchecked Sendable {
 
     /// Feeds `tokens` at `start` into `slot` and returns the greedy next token,
     /// with the softcapped logits of the vocabulary when asked.
-    package func feed(_ tokens: [Int], at start: Int, slot: Int = 0, logits: Bool) throws
-        -> (next: Int, logits: [Float]?)
-    {
+    package func feed(
+        _ tokens: [Int], at start: Int, slot: Int = 0, logits: Bool,
+        mediaEmbeddings: MediaEmbeddings? = nil
+    ) throws -> (next: Int, logits: [Float]?) {
         try lock.withLock {
             guard slot >= 0, slot < positions.count else {
                 throw MetalError.invalidState(
@@ -82,7 +83,8 @@ package final class InklingQ4Runner: EngineRunner, @unchecked Sendable {
                 throw InferenceStateSnapshotError.invalidPosition(start)
             }
             let result = try decoder.prefill(
-                tokens, position: start, slot: slot, returnLogits: logits)
+                tokens, position: start, slot: slot, returnLogits: logits,
+                mediaEmbeddings: mediaEmbeddings)
             positions[slot] = start + tokens.count
             return result
         }
@@ -123,7 +125,8 @@ package final class InklingQ4Runner: EngineRunner, @unchecked Sendable {
     ) async throws -> PrefillResult {
         let wantsLogits = outputMode == .logits
         let result = try feed(
-            tokens.map(Int.init), at: startPosition, slot: slot, logits: wantsLogits)
+            tokens.map(Int.init), at: startPosition, slot: slot, logits: wantsLogits,
+            mediaEmbeddings: config.mediaEmbeddings)
         let newPosition = startPosition + tokens.count
         onProgress(tokens.count)
         if wantsLogits {

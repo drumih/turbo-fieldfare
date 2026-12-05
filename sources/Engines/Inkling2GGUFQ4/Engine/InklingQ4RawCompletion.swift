@@ -66,16 +66,19 @@ package func runInklingQ4Completion(_ request: RawCompletionRequest) async throw
     let prefillStart = Date()
     var history = Array(prompt.prefix(cached))
     var segmentStart = cached
+    let mediaEmbeddings = request.prefillConfiguration.mediaEmbeddings
     for point in request.checkpointPositions.sorted() where point > cached && point < prompt.count {
         _ = try runner.feed(
-            prompt[segmentStart..<point].map(Int.init), at: segmentStart, slot: slot, logits: false)
+            prompt[segmentStart..<point].map(Int.init), at: segmentStart, slot: slot, logits: false,
+            mediaEmbeddings: mediaEmbeddings)
         history.append(contentsOf: prompt[segmentStart..<point])
         request.onProgress(.prefill(done: point, total: prompt.count))
         segmentStart = point
         request.onPrefillCheckpoint?(point)
     }
     var step = try runner.feed(
-        prompt[segmentStart...].map(Int.init), at: segmentStart, slot: slot, logits: !greedy)
+        prompt[segmentStart...].map(Int.init), at: segmentStart, slot: slot, logits: !greedy,
+        mediaEmbeddings: mediaEmbeddings)
     history.append(contentsOf: prompt[segmentStart...])
     request.onProgress(.prefill(done: prompt.count, total: prompt.count))
     let prefillSeconds = Date().timeIntervalSince(prefillStart)

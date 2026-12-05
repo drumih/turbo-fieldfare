@@ -32,10 +32,10 @@ extension ServerModelSession {
             }
             return Int32(id)
         }
-        let startID = try tokenID("<|vision_start|>")
-        let endID = try tokenID("<|vision_end|>")
-        let imagePadID = try tokenID(imagePadToken)
-        let videoPadID = try tokenID(videoPadToken)
+        let startID = tokenizer.tokenizer.convertTokenToId("<|vision_start|>").map(Int32.init)
+        let endID = tokenizer.tokenizer.convertTokenToId("<|vision_end|>").map(Int32.init)
+        let imagePadID = images.isEmpty ? nil : try tokenID(imagePadToken)
+        let videoPadID = videos.isEmpty ? nil : try tokenID(videoPadToken)
 
         let encodedImages = try images.map { try encodeImage($0) }
         var encodedVideos: [EncodedVideo] = []
@@ -50,17 +50,40 @@ extension ServerModelSession {
         var videoIndex = 0
         var index = 0
         while index < promptIDs.count {
-            let isMarker =
-                promptIDs[index] == startID && index + 2 < promptIDs.count
-                && promptIDs[index + 2] == endID
-                && (promptIDs[index + 1] == imagePadID
-                    || promptIDs[index + 1] == videoPadID)
-            guard isMarker else {
+            let isWrappedMarker: Bool =
+                if let startID, let endID {
+                    promptIDs[index] == startID && index + 2 < promptIDs.count
+                        && promptIDs[index + 2] == endID
+                        && (promptIDs[index + 1] == imagePadID
+                            || promptIDs[index + 1] == videoPadID)
+                } else {
+                    false
+                }
+            let isBareImageMarker =
+                startID == nil && imagePadID != nil && promptIDs[index] == imagePadID
+            guard isWrappedMarker || isBareImageMarker else {
                 out.append(promptIDs[index])
                 index += 1
                 continue
             }
-            if promptIDs[index + 1] == imagePadID {
+            if isBareImageMarker, let imagePadID {
+                guard imageIndex < encodedImages.count else {
+                    throw ServerRequestError.invalid(
+                        message: "prompt has more image placeholders than images",
+                        param: "messages", code: "invalid_media")
+                }
+                let image = encodedImages[imageIndex]
+                imageIndex += 1
+                blocks.append(
+                    MediaEmbeddings.Block(
+                        startPosition: out.count,
+                        hiddenSize: image.hiddenSize, rows: image.rows))
+                out.append(contentsOf: Array(repeating: imagePadID, count: image.tokenCount))
+                index += 1
+                continue
+            }
+            guard let startID, let endID else { continue }
+            if let imagePadID, promptIDs[index + 1] == imagePadID {
                 guard imageIndex < encodedImages.count else {
                     throw ServerRequestError.invalid(
                         message: "prompt has more image placeholders than images",
@@ -75,7 +98,7 @@ extension ServerModelSession {
                         hiddenSize: image.hiddenSize, rows: image.rows))
                 out.append(contentsOf: Array(repeating: imagePadID, count: image.tokenCount))
                 out.append(endID)
-            } else {
+            } else if let videoPadID {
                 guard videoIndex < encodedVideos.count else {
                     throw ServerRequestError.invalid(
                         message: "prompt has more video placeholders than videos",

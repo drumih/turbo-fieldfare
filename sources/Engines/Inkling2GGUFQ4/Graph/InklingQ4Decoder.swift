@@ -132,7 +132,8 @@ package final class InklingQ4Decoder {
     /// to `maxChunk` tokens, and returns the greedy token after its last one
     /// (with its softcapped logits when asked).
     package func prefill(
-        _ prompt: [Int], position: Int, slot: Int = 0, returnLogits: Bool = false
+        _ prompt: [Int], position: Int, slot: Int = 0, returnLogits: Bool = false,
+        mediaEmbeddings: MediaEmbeddings? = nil
     ) throws -> (next: Int, logits: [Float]?) {
         guard !prompt.isEmpty, position + prompt.count <= state.maxContext else {
             throw MetalError.invalidState(
@@ -147,7 +148,8 @@ package final class InklingQ4Decoder {
             let chunk = Array(prompt[offset..<min(prompt.count, offset + state.maxChunk)])
             let last = offset + chunk.count == prompt.count
             result = try run(
-                chunk, position: position + offset, slot: slot, returnLogits: returnLogits && last)
+                chunk, position: position + offset, slot: slot, returnLogits: returnLogits && last,
+                mediaEmbeddings: mediaEmbeddings)
             offset += chunk.count
         }
         return result
@@ -167,9 +169,10 @@ package final class InklingQ4Decoder {
         return produced
     }
 
-    private func run(_ chunk: [Int], position: Int, slot: Int, returnLogits: Bool) throws
-        -> (next: Int, logits: [Float]?)
-    {
+    private func run(
+        _ chunk: [Int], position: Int, slot: Int, returnLogits: Bool,
+        mediaEmbeddings: MediaEmbeddings? = nil
+    ) throws -> (next: Int, logits: [Float]?) {
         activeSlot = slot
         tokens = chunk.count
         let tokenSlots = state.tokens.contents().bindMemory(to: Int32.self, capacity: chunk.count)
@@ -179,7 +182,8 @@ package final class InklingQ4Decoder {
         segmentGPUSeconds = 0
         segmentWaitSeconds = 0
         do {
-            try encodeChunk(try beginSegment(), position: position)
+            try encodeChunk(
+                try beginSegment(), position: position, mediaEmbeddings: mediaEmbeddings)
             try endSegment()
         } catch {
             // A handler may have failed first and left the GPU running on
@@ -315,7 +319,51 @@ package final class InklingQ4Decoder {
         }
     }
 
-    private func encodeChunk(_ first: MTLComputeCommandEncoder, position: Int) throws {
+    private func injectMediaEmbeddings(
+        _ media: MediaEmbeddings, chunkStart: Int, into slab: Int
+    ) throws -> MTLComputeCommandEncoder {
+        guard let (buffer, encoder) = segment else {
+            throw MetalError.invalidState("no command buffer open")
+        }
+        encoder.endEncoding()
+        let slabBase = slab * state.slabFloats * MemoryLayout<Float>.stride
+        for block in media.blocks {
+            guard block.hiddenSize == hidden else {
+                throw MetalError.invalidState(
+                    "media rows are \(block.hiddenSize)-wide, the model hidden is \(hidden)")
+            }
+            guard let slice = block.overlap(chunkStart: chunkStart, tokenCount: tokens) else {
+                continue
+            }
+            let start = slice.sourceRow * block.hiddenSize
+            let count = slice.count * hidden
+            let bytes = count * MemoryLayout<Float>.stride
+            let staging = block.rows.withUnsafeBufferPointer { ptr -> MTLBuffer? in
+                guard let base = ptr.baseAddress else { return nil }
+                return context.device.makeBuffer(
+                    bytes: base.advanced(by: start), length: bytes, options: .storageModeShared)
+            }
+            guard let staging, let blit = buffer.makeBlitCommandEncoder() else {
+                throw MetalError.commandEncoderFailed
+            }
+            blit.copy(
+                from: staging, sourceOffset: 0, to: state.pool,
+                destinationOffset: slabBase + slice.destinationRow * hidden
+                    * MemoryLayout<Float>.stride,
+                size: bytes)
+            blit.endEncoding()
+        }
+        guard let next = buffer.makeComputeCommandEncoder(dispatchType: .concurrent) else {
+            throw MetalError.commandEncoderFailed
+        }
+        segment = (buffer, next)
+        return next
+    }
+
+    private func encodeChunk(
+        _ first: MTLComputeCommandEncoder, position: Int,
+        mediaEmbeddings: MediaEmbeddings? = nil
+    ) throws {
         var e = first
         let m = manifest
         beginVisit(live: [])
@@ -323,6 +371,9 @@ package final class InklingQ4Decoder {
         try ops.embed(
             weights.tokenEmbedding, token: scratch(state.tokens), out: row(embedded),
             tokens: tokens, encoder: e)
+        if let media = mediaEmbeddings, !media.isEmpty {
+            e = try injectMediaEmbeddings(media, chunkStart: position, into: embedded)
+        }
         var cur = try rmsInto(embedded, weights.tokenNorm, into: try persistentSlab(), e)
         var blocks: [Int] = []
         var preludeBlocks: [Int] = []

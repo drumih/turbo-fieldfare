@@ -18,7 +18,7 @@ package final class InklingQ4Decoder {
     let manifest: InklingQ4Manifest
     let weights: InklingQ4Weights
     package let state: InklingQ4State
-    private let context: MetalContext
+    let context: MetalContext
     let ops: InklingQ4Ops
     /// Tokens of the chunk being encoded.
     private(set) var tokens = 1
@@ -33,7 +33,7 @@ package final class InklingQ4Decoder {
     package let expertCache: InklingQ4ExpertCache?
     /// The command buffer being encoded. A chunk is one buffer unless experts
     /// stream, when each layer visit's router ends one (`resolveRouting`).
-    private var segment: (buffer: MTLCommandBuffer, encoder: MTLComputeCommandEncoder)?
+    var segment: (buffer: MTLCommandBuffer, encoder: MTLComputeCommandEncoder)?
     /// Committed command buffers not yet waited for, oldest first.
     private var inFlight: [MTLCommandBuffer] = []
     /// When experts stream, each decode visit also runs the next visit's
@@ -150,7 +150,8 @@ package final class InklingQ4Decoder {
     /// to `maxChunk` tokens, and returns the greedy token after its last one
     /// (with its softcapped logits when asked).
     package func prefill(
-        _ prompt: [Int], position: Int, slot: Int = 0, returnLogits: Bool = false
+        _ prompt: [Int], position: Int, slot: Int = 0, returnLogits: Bool = false,
+        mediaEmbeddings: MediaEmbeddings? = nil
     ) throws -> (next: Int, logits: [Float]?) {
         guard !prompt.isEmpty, position + prompt.count <= state.maxContext else {
             throw MetalError.invalidState(
@@ -165,7 +166,8 @@ package final class InklingQ4Decoder {
             let chunk = Array(prompt[offset..<min(prompt.count, offset + state.maxChunk)])
             let last = offset + chunk.count == prompt.count
             result = try run(
-                chunk, position: position + offset, slot: slot, returnLogits: returnLogits && last)
+                chunk, position: position + offset, slot: slot, returnLogits: returnLogits && last,
+                mediaEmbeddings: mediaEmbeddings)
             offset += chunk.count
         }
         return result
@@ -185,9 +187,10 @@ package final class InklingQ4Decoder {
         return produced
     }
 
-    func run(_ chunk: [Int], position: Int, slot: Int, returnLogits: Bool) throws
-        -> (next: Int, logits: [Float]?)
-    {
+    func run(
+        _ chunk: [Int], position: Int, slot: Int, returnLogits: Bool,
+        mediaEmbeddings: MediaEmbeddings? = nil
+    ) throws -> (next: Int, logits: [Float]?) {
         activeSlot = slot
         tokens = chunk.count
         let tokenSlots = state.tokens.contents().bindMemory(to: Int32.self, capacity: chunk.count)
@@ -197,7 +200,8 @@ package final class InklingQ4Decoder {
         segmentGPUSeconds = 0
         segmentWaitSeconds = 0
         do {
-            try encodeChunk(try beginSegment(), position: position)
+            try encodeChunk(
+                try beginSegment(), position: position, mediaEmbeddings: mediaEmbeddings)
             try endSegment()
         } catch {
             // A handler may have failed first and left the GPU running on
@@ -333,7 +337,9 @@ package final class InklingQ4Decoder {
         }
     }
 
-    private func encodeChunk(_ first: MTLComputeCommandEncoder, position: Int) throws {
+    private func encodeChunk(
+        _ first: MTLComputeCommandEncoder, position: Int, mediaEmbeddings: MediaEmbeddings? = nil
+    ) throws {
         var e = first
         let m = manifest
         beginVisit(live: [])
@@ -341,6 +347,7 @@ package final class InklingQ4Decoder {
         try ops.embed(
             weights.tokenEmbedding, token: scratch(state.tokens), out: row(embedded),
             tokens: tokens, encoder: e)
+        e = try injectMediaEmbeddingsIfNeeded(mediaEmbeddings, chunkStart: position, into: embedded)
         var cur = try rmsInto(embedded, weights.tokenNorm, into: try persistentSlab(), e)
         var blocks: [Int] = []
         var preludeBlocks: [Int] = []
