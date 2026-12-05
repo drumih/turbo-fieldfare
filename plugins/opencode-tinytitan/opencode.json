@@ -16,10 +16,13 @@
           "tool_call": true,
           "reasoning": true,
           "temperature": false,
-          "attachment": false,
+          "attachment": true,
           "modalities": {
             "input": [
-              "text"
+              "text",
+              "image",
+              "video",
+              "pdf"
             ],
             "output": [
               "text"
@@ -52,17 +55,19 @@
           "tool_call": true,
           "reasoning": true,
           "temperature": false,
-          "attachment": false,
+          "attachment": true,
           "modalities": {
             "input": [
-              "text"
+              "text",
+              "image",
+              "pdf"
             ],
             "output": [
               "text"
             ]
           },
           "limit": {
-            "context": 262144,
+            "context": 1048576,
             "output": 32768
           },
           "variants": {
@@ -88,10 +93,13 @@
           "tool_call": true,
           "reasoning": true,
           "temperature": false,
-          "attachment": false,
+          "attachment": true,
           "modalities": {
             "input": [
-              "text"
+              "text",
+              "image",
+              "video",
+              "pdf"
             ],
             "output": [
               "text"
@@ -121,17 +129,19 @@
           "tool_call": true,
           "reasoning": true,
           "temperature": false,
-          "attachment": false,
+          "attachment": true,
           "modalities": {
             "input": [
-              "text"
+              "text",
+              "image",
+              "pdf"
             ],
             "output": [
               "text"
             ]
           },
           "limit": {
-            "context": 131072,
+            "context": 1048576,
             "output": 32768
           },
           "variants": {
