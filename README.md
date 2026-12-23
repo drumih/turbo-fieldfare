@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="1254" height="1254" alt="TinyTitan" src="https://github.com/user-attachments/assets/2a990de5-af24-48cd-b673-e875755741cc" />
+  <img width="314" height="314" alt="TinyTitan" src="https://github.com/user-attachments/assets/2a990de5-af24-48cd-b673-e875755741cc" />
 </p>
 
 # TinyTitan
