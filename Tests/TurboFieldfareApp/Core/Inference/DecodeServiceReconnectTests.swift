@@ -15,6 +15,9 @@ private final class FakeDecodeService: @unchecked Sendable {
     private let cancels = Mutex(0)
     private let generations = Mutex(0)
     private let shutdowns = Mutex(0)
+    private let slots = Mutex(DecodeChatSlotsStatus(
+        chats: 0, limit: 0, bytes: 0, restores: 0, problem: nil))
+    private let slotRequests = Mutex<[DecodeChatSlotsRequest]>([])
     /// Makes the load slow enough to be cancelled mid-flight, the way a real
     /// multi-minute model load is.
     let loadDelay: Duration
@@ -31,6 +34,7 @@ private final class FakeDecodeService: @unchecked Sendable {
     var cancelCount: Int { cancels.withLock { $0 } }
     var generationCount: Int { generations.withLock { $0 } }
     var shutdownCount: Int { shutdowns.withLock { $0 } }
+    var chatSlotRequests: [DecodeChatSlotsRequest] { slotRequests.withLock { $0 } }
 
     func start() {
         let thread = Thread { [self] in serve() }
@@ -76,7 +80,19 @@ private final class FakeDecodeService: @unchecked Sendable {
                     usleep(useconds_t(seconds * 1_000_000))
                 }
                 try? accepted.output.write(contentsOf: DecodeFrameCodec.encode(
-                    DecodeServiceEvent(kind: .ready, generationID: request.requestID)))
+                    DecodeServiceEvent(kind: .ready, generationID: request.requestID,
+                                       chatSlots: slots.withLock {
+                                           $0.limit = request.chatSlotCount ?? $0.limit
+                                           return $0
+                                       })))
+            case .chatSlots(let request):
+                slotRequests.withLock { $0.append(request) }
+                try? accepted.output.write(contentsOf: DecodeFrameCodec.encode(
+                    DecodeServiceEvent(kind: .chatSlots, generationID: request.requestID,
+                                       chatSlots: slots.withLock {
+                                           $0.limit = request.count ?? $0.limit
+                                           return $0
+                                       })))
             case .resetConversation(let request):
                 try? accepted.output.write(contentsOf: DecodeFrameCodec.encode(
                     DecodeServiceEvent(kind: .conversationReset,
@@ -146,6 +162,41 @@ private final class FakeDecodeService: @unchecked Sendable {
         #expect(service.shutdownCount == 0)
         #expect(FileManager.default.fileExists(atPath: service.socketPath),
                 "disconnecting unlinked an externally owned service socket")
+    }
+
+    /// The count is chosen before any service exists, and a replacement starts
+    /// with none: both have to learn it from the load.
+    @Test func aServiceLearnsTheChatSlotCountFromItsLoad() async throws {
+        let options = AppRuntimeOptions()
+        let model = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fake-model-\(UUID())")
+        let service = FakeDecodeService()
+        service.start()
+        defer { service.kill() }
+        let path = service.socketPath
+        let client = DecodeServiceInferenceClient(testConnection: {
+            try DecodeUnixSocket.connect(path: path)
+        })
+        await client.setChatSlotCount(4)
+        #expect(client.chatSlotStatus.limit == 0)
+        try await client.ensureLoaded(
+            modelDirectory: model, maxContextTokens: 512,
+            options: options, forceLogitsHead: false, onState: { _ in })
+        #expect(client.chatSlotStatus.limit == 4)
+
+        await client.setChatSlotCount(4)
+        await client.setChatSlotCount(8)
+        await client.clearChatSlots()
+        let deleted = UUID()
+        await client.forgetConversations(epochs: [deleted])
+        await client.forgetConversations(epochs: [])
+        #expect(client.chatSlotStatus.limit == 8)
+        #expect(service.chatSlotRequests.map(\.count) == [8, nil, nil])
+        #expect(service.chatSlotRequests.map(\.clear) == [false, true, false])
+        #expect(service.chatSlotRequests.last?.forget == [deleted])
+
+        client.shutdownForTermination()
+        #expect(client.chatSlotStatus == AppChatSlotStatus())
     }
 
     @Test func aDeadServiceIsReplacedInsteadOfFailingForever() async throws {

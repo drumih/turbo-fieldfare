@@ -140,7 +140,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
 
     private let model: Model
     private let ctx: MetalContext
-    private let kv: KVCacheManager?
+    let kv: KVCacheManager?
     private let cfg: ArchConfig
 
     // Kernels
@@ -197,7 +197,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private let moeHitActiveSlots: MTLBuffer // [topK] UInt32
     private let moeMissActiveSlots: MTLBuffer // [topK] UInt32
     private let greedyTokenBuf: MTLBuffer // 4 B UInt32 fused-head output
-    private var prefillChunkState = PrefillChunkCommitState()
+    var prefillChunkState = PrefillChunkCommitState()
     private var prefillScratch: PrefillChunkScratchBuffers?
 
     private static let rdadviseBoundedMissCap = 12
@@ -214,7 +214,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private let sharedExpertProjections: [LayerSharedExpertProjections]
     /// Next-layer early read; nil when `RuntimeConfiguration.earlyExpertRead`
     /// is off. See `NextLayerExpertPrefetcher`.
-    private let earlyExpertReads: NextLayerExpertPrefetcher?
+    let earlyExpertReads: NextLayerExpertPrefetcher?
     /// Early-read counts since this runner was created; nil when it is off.
     public var earlyExpertReadStats: EarlyExpertReadStats? { earlyExpertReads?.stats }
 
@@ -408,15 +408,56 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             throw PrefillError.prefillCursorMismatch(
                 "rewind requires an initialized KV cache")
         }
-        guard position > 0, position <= kv.position,
-              kv.highWaterPosition - position <= kv.maxRewindTokens else {
+        if let end = prefillChunkState.inFlightEndPosition {
+            kv.recordUncommittedWrite(through: end)
+        }
+        guard position > 0, kv.canRewind(to: position) else {
             throw PrefillError.prefillCursorMismatch(
                 "cannot rewind KV from \(kv.position) to \(position); "
                     + "high water \(kv.highWaterPosition), "
-                    + "ring slack \(kv.maxRewindTokens)")
+                    + "ring slack \(kv.maxRewindTokens), "
+                    + "restored prefix \(kv.rewindFloor)")
         }
         kv.rewind(to: position)
         resetTransientState()
+    }
+
+    /// Bytes a saved prefix of `tokenCount` tokens takes.
+    public func kvPrefixByteCount(tokenCount: Int) throws -> Int {
+        try KVPrefixLayout(position: tokenCount,
+                           geometry: requireKV("sizing a prefix").prefixGeometry).byteCount
+    }
+
+    /// Save the KV as it stands. Valid only between prefills, when every command
+    /// buffer that wrote a row has completed.
+    public func saveKVPrefix(to file: KVPrefixSnapshotFile,
+                             deadline: ContinuousClock.Instant) throws -> KVPrefixSnapshotReceipt {
+        try finishPendingBeforeReuse()
+        try prefillChunkState.requireClean(operation: "saveKVPrefix")
+        return try requireKV("saving a prefix").savePrefix(to: file, deadline: deadline)
+    }
+
+    public func restoreKVPrefix(_ receipt: KVPrefixSnapshotReceipt,
+                                from file: KVPrefixSnapshotFile,
+                                checkCancellation: () throws -> Void) throws {
+        do {
+            try finishPendingBeforeReuse()
+        } catch {
+            // A failed restore leaves an empty KV, whatever failed.
+            reset()
+            throw error
+        }
+        let kv = try requireKV("restoring a prefix")
+        resetTransientState()
+        try kv.restorePrefix(receipt, from: file, checkCancellation: checkCancellation)
+    }
+
+    private func requireKV(_ operation: String) throws -> KVCacheManager {
+        guard let kv else {
+            throw PrefillError.prefillCursorMismatch(
+                "\(operation) requires an initialized KV cache")
+        }
+        return kv
     }
 
     public var continuationPosition: Int {

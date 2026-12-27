@@ -38,23 +38,33 @@ enum DecodeServiceError: Error, CustomStringConvertible {
         let handles: (input: FileHandle, output: FileHandle)
         do {
             handles = if let socketPath {
-                try DecodeUnixSocket.listenAndAccept(path: socketPath)
+                try DecodeUnixSocket.listenAndAccept(
+                    path: socketPath, timeout: launchLabel == nil ? nil : .seconds(30))
             } else {
                 (.standardInput, .standardOutput)
             }
         } catch {
             FileHandle.standardError.write(Data("Decode service transport failed: \(error)\n".utf8))
+            if let launchLabel { retireLaunchJob(launchLabel) }
             Foundation.exit(1)
         }
-        defer {
+        let releaseTraces: @Sendable () -> Void = {
             if let socketPath { unlink(socketPath) }
             if let launchLabel { retireLaunchJob(launchLabel) }
         }
+        defer { releaseTraces() }
 
         DecodeUnixSocket.ignoreSIGPIPEProcessWide()
         let client = RealInferenceClient()
         let commands = DecodeCommandQueue()
         let loadInFlight = ServiceLoadCancellation()
+        let serviceExit = ServiceExit(
+            cancelWork: {
+                client.cancel()
+                loadInFlight.cancel()
+            },
+            releaseTraces: releaseTraces,
+            exitNow: { _exit(0) })
         let input = Thread {
             do {
                 while true {
@@ -70,10 +80,14 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                         loadInFlight.cancel()
                     }
                     commands.append(command)
-                    if case .shutdown = command { break }
+                    if case .shutdown = command {
+                        serviceExit.appIsGone()
+                        break
+                    }
                 }
             } catch {
                 commands.close()
+                serviceExit.appIsGone()
             }
         }
         input.name = "TurboFieldfare.DecodeService.Input"
@@ -106,7 +120,7 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                 }
                 do {
                     let options = try appRuntimeOptions(request.runtimeOptions)
-                    if let refusal = DecodeLoadAdmission.refusal(
+                    if let refusal = chatSlotRefusal(request.chatSlotCount) ?? DecodeLoadAdmission.refusal(
                         maxContextTokens: request.maxContextTokens,
                         hostMemoryBytes: ContextAdmission.hostMemoryBytes,
                         environment: ProcessInfo.processInfo.environment,
@@ -120,6 +134,9 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                     // its stages; running it in a task is what gives the input
                     // thread something to cancel.
                     let load = Task {
+                        if let count = request.chatSlotCount {
+                            await client.setChatSlotCount(count)
+                        }
                         try await client.ensureLoaded(
                             modelDirectory: directory,
                             maxContextTokens: request.maxContextTokens,
@@ -138,16 +155,18 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                     let memory = AppMemorySampler().sample()
                     try write(DecodeServiceEvent(
                         kind: .ready, generationID: request.requestID,
-                        currentMemoryBytes: memory, peakMemoryBytes: memory),
+                        currentMemoryBytes: memory, peakMemoryBytes: memory,
+                        chatSlots: chatSlots(client)),
                         to: handles.output)
                 } catch {
                     try? write(DecodeServiceEvent(
-                        kind: .failed, generationID: request.requestID,
-                        error: "\(error)"), to: handles.output)
+                        kind: .failed, generationID: request.requestID, error: "\(error)",
+                        chatSlots: chatSlots(client)),
+                        to: handles.output)
                 }
             case .resetConversation(let request):
                 conversation.reset(to: request.epoch)
-                await client.resetConversation()
+                await client.resetConversation(epoch: request.epoch)
                 // Not `try?`. The gate has already reset; if the app never
                 // hears so it waits out the whole timeout for a reply that
                 // cannot come, and then cannot tell that from a slow service.
@@ -155,7 +174,8 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                 do { try write(DecodeServiceEvent(
                     kind: .conversationReset, generationID: request.requestID,
                     conversationTokenCount: 0,
-                    conversationEpoch: request.epoch), to: handles.output)
+                    conversationEpoch: request.epoch,
+                    chatSlots: chatSlots(client)), to: handles.output)
                 } catch {
                     let message = "Decode service closing after a lost "
                         + "conversation reset: \(error)\n"
@@ -213,7 +233,8 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                     try write(DecodeServiceEvent(
                         kind: .conversationRestored, generationID: request.requestID,
                         conversationTokenCount: tokens,
-                        conversationEpoch: request.epoch), to: handles.output)
+                        conversationEpoch: request.epoch,
+                        chatSlots: chatSlots(client)), to: handles.output)
                 } catch {
                     // The lineage that was open is gone with the KV the restore
                     // reset, and the event says so: reporting the old epoch as
@@ -232,7 +253,8 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                             // it twice.
                             error: (error as? AppInferenceError)?.diagnosticMessage
                                 ?? "\(error)",
-                            conversationEpoch: conversation.openEpoch),
+                            conversationEpoch: conversation.openEpoch,
+                            chatSlots: chatSlots(client)),
                             to: handles.output)
                     } catch {
                         let message = "Decode service closing after a lost "
@@ -354,6 +376,24 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                         continuation.resume()
                     }
                 }
+            case .chatSlots(let request):
+                let refusal = chatSlotRefusal(request.count)
+                if refusal == nil, let count = request.count { await client.setChatSlotCount(count) }
+                if request.clear { await client.clearChatSlots() }
+                if !request.forget.isEmpty {
+                    await client.forgetConversations(epochs: Set(request.forget))
+                }
+                do {
+                    try write(DecodeServiceEvent(
+                        kind: refusal == nil ? .chatSlots : .failed,
+                        generationID: request.requestID, error: refusal,
+                        chatSlots: chatSlots(client)), to: handles.output)
+                } catch {
+                    // The change is applied. A stream that cannot be written
+                    // ends the next command that needs an answer.
+                    FileHandle.standardError.write(Data(
+                        "Decode service could not report chat slots: \(error)\n".utf8))
+                }
             case .cancel:
                 break
             case .unload(let requestID):
@@ -361,13 +401,26 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                 modelDirectory = nil
                 loadedOptions = nil
                 conversation.endLineage()
-                try? write(DecodeServiceEvent(
-                    kind: .unloaded, generationID: requestID), to: handles.output)
+                try? write(DecodeServiceEvent(kind: .unloaded, generationID: requestID,
+                                              chatSlots: chatSlots(client)),
+                           to: handles.output)
             case .shutdown:
                 await client.unload()
                 return
             }
         }
+    }
+
+    private static func chatSlotRefusal(_ count: Int?) -> String? {
+        guard let count, !AppChatSlotOption.allowedCounts.contains(count) else { return nil }
+        return "unsupported chat slot count \(count)"
+    }
+
+    private static func chatSlots(_ client: RealInferenceClient) -> DecodeChatSlotsStatus {
+        let status = client.chatSlotStatus
+        return DecodeChatSlotsStatus(
+            chats: status.chats, limit: status.limit, bytes: status.bytes,
+            restores: status.restores, problem: status.problem)
     }
 
     private static func nextCommand(_ commands: DecodeCommandQueue)
@@ -406,7 +459,8 @@ enum DecodeServiceError: Error, CustomStringConvertible {
                 tokenLowerBound: image.tokenLowerBound,
                 tokenCount: image.tokenCount,
                 fileURL: url,
-                expectedDigest: image.expectedDigest)
+                expectedDigest: image.expectedDigest,
+                sourceDigest: image.sourceDigest)
         }
         return AppConversationLineage(
             tokenIDs: request.tokenIDs,

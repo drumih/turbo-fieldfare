@@ -13,6 +13,8 @@ public struct ServerArguments: Equatable, Sendable {
     public let prefillPolicy: RuntimePrefillPolicy
     public let prefillChunkTokens: Int
     public let rdadvisePolicy: RDAdvicePolicyMode
+    /// Nil when the cache is off, which is the default.
+    public let promptSSDCache: ServerSSDPromptCachePolicy?
     public let earlyExpertRead: RuntimeEarlyExpertRead
     public let visionPack: String?
     public let visionResidency: VisionResidencyPolicy
@@ -38,6 +40,16 @@ public struct ServerArguments: Equatable, Sendable {
       --queue-limit <count>      Maximum queued requests (default 4).
       --prompt-cache-mode <off|single-prefix>
                                  Prompt KV reuse mode (default single-prefix).
+      --prompt-ssd-cache-slots <0...16>
+                                 Keep prompts on SSD while the server runs: system
+                                 prompts with their tools, reused by any chat that
+                                 starts the same way, and whole chats that another
+                                 chat pushed out of memory. 0 is off (default); 4
+                                 is a good start. A new one overwrites the least
+                                 recently used. Each takes about 210 MB plus 20 KB
+                                 per token.
+      --prompt-ssd-cache-max-gb <n>
+                                 Disk limit for all slots together (default 4).
       --expert-cache-slots <n>   Expert-cache slots: \(RuntimeConfiguration.allowedValueList(RuntimeConfiguration.allowedExpertCacheSlots)) (default 16).
       --expert-cache-policy <s>  Expert-cache policy: lfu or lru (default lfu).
       --prefill on|off           Enable or disable chunked prompt prefill (default on).
@@ -110,6 +122,8 @@ public struct ServerArguments: Equatable, Sendable {
         var prefillPolicy = RuntimePrefillPolicy.chunked
         var prefillChunkTokens = 128
         var rdadvisePolicy = RDAdvicePolicyMode.off
+        var promptSSDCacheSlots = 0
+        var promptSSDCacheMaximumGB: Int?
         var earlyExpertRead = RuntimeConfiguration.production.earlyExpertRead
         var index = 0
         while index < input.count {
@@ -150,6 +164,20 @@ public struct ServerArguments: Equatable, Sendable {
                         "--prompt-cache-mode must be off or single-prefix")
                 }
                 promptCacheMode = parsed
+            case "--prompt-ssd-cache-slots":
+                guard let parsed = Int(value),
+                      ServerSSDPromptCachePolicy.allowedServerSlots.contains(parsed) else {
+                    throw ServerArgumentError.invalid(
+                        "--prompt-ssd-cache-slots must be between 0 and "
+                            + "\(ServerSSDPromptCachePolicy.allowedServerSlots.upperBound)")
+                }
+                promptSSDCacheSlots = parsed
+            case "--prompt-ssd-cache-max-gb":
+                guard let parsed = Int(value), (1...1_024).contains(parsed) else {
+                    throw ServerArgumentError.invalid(
+                        "--prompt-ssd-cache-max-gb must be between 1 and 1024")
+                }
+                promptSSDCacheMaximumGB = parsed
             case "--vision-pack":
                 visionPack = value
             case "--vision-residency":
@@ -216,6 +244,18 @@ public struct ServerArguments: Equatable, Sendable {
             }
         }
         guard let model else { throw ServerArgumentError.invalid("--model is required") }
+        if promptSSDCacheSlots > 0 {
+            guard promptCacheMode == .singlePrefix else {
+                throw ServerArgumentError.invalid(
+                    "--prompt-ssd-cache-slots requires --prompt-cache-mode single-prefix")
+            }
+            guard prefillPolicy == .chunked else {
+                throw ServerArgumentError.invalid("--prompt-ssd-cache-slots requires --prefill on")
+            }
+        } else if promptSSDCacheMaximumGB != nil {
+            throw ServerArgumentError.invalid(
+                "--prompt-ssd-cache-max-gb requires --prompt-ssd-cache-slots above 0")
+        }
         // Refused here rather than at load: the KV allocation for a context the
         // host cannot back fails deep inside the runtime, after the model has
         // already started loading, with an allocator error that says nothing
@@ -242,6 +282,12 @@ public struct ServerArguments: Equatable, Sendable {
                                prefillPolicy: prefillPolicy,
                                prefillChunkTokens: prefillChunkTokens,
                                rdadvisePolicy: rdadvisePolicy,
+                               promptSSDCache: promptSSDCacheSlots > 0
+                                   ? ServerSSDPromptCachePolicy(
+                                       slots: promptSSDCacheSlots,
+                                       maximumGB: promptSSDCacheMaximumGB
+                                           ?? ServerSSDPromptCachePolicy.defaultMaximumGB)
+                                   : nil,
                                earlyExpertRead: earlyExpertRead,
                                visionPack: visionPack,
                                visionResidency: visionResidency)

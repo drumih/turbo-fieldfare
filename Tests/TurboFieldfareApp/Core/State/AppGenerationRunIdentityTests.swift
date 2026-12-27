@@ -70,7 +70,7 @@ private final class RunIdentityInferenceClient: AppModelLifecycleClient, Sendabl
 @Suite struct AppGenerationRunIdentityTests {
     @MainActor
     @Test func staleStreamFailureCannotTerminateTheNextRun() async throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let client = RunIdentityInferenceClient()
         let model = AppModel(modelDirectory: directory, client: client)
         model.modelPathText = directory.path

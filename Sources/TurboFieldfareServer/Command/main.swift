@@ -36,17 +36,20 @@ do {
         },
         visionResidencyPolicy: arguments.visionResidency,
         promptCacheMode: arguments.promptCacheMode,
+        promptSSDCachePolicy: arguments.promptSSDCache,
         runtimeConfiguration: runtimeConfiguration)
     let server = TurboFieldfareHTTPServer(
         modelID: arguments.modelID,
         queueLimit: arguments.queueLimit,
         backend: backend,
-        visionCapability: backend.visionCapability)
+        visionCapability: backend.visionCapability,
+        promptSSDCacheStatus: { backend.promptSSDCacheStatus })
     _ = try await server.start(port: arguments.port)
-    print("TurboFieldfareServer ready at http://127.0.0.1:\(arguments.port) model=\(arguments.modelID) context=\(arguments.maxContext) prompt_cache=\(arguments.promptCacheMode.rawValue) vision=\(backend.visionCapability) vision_residency=\(arguments.visionResidency.rawValue)")
+    print("TurboFieldfareServer ready at http://127.0.0.1:\(arguments.port) model=\(arguments.modelID) context=\(arguments.maxContext) prompt_cache=\(arguments.promptCacheMode.rawValue) prompt_ssd_cache_slots=\(arguments.promptSSDCache?.slots ?? 0) vision=\(backend.visionCapability) vision_residency=\(arguments.visionResidency.rawValue)")
 
     _ = await signals.wait()
     try await server.shutdown()
+    await backend.shutdown()
     await signals.cancel()
 } catch {
     FileHandle.standardError.write(Data("error: \(error)\n".utf8))

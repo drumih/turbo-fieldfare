@@ -68,7 +68,7 @@ private final class PrefillOnlyClient: AppInferenceClient, AppInferenceMemoryRep
     @MainActor
     @Test func memoryIsReportedBeforeTheFirstToken() async throws {
         let client = PrefillOnlyClient()
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: client)
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -93,7 +93,7 @@ private final class PrefillOnlyClient: AppInferenceClient, AppInferenceMemoryRep
     @MainActor
     @Test func thedisplayedFigureMovesDuringPrefill() async throws {
         let client = PrefillOnlyClient()
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: client)
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -122,7 +122,7 @@ private final class PrefillOnlyClient: AppInferenceClient, AppInferenceMemoryRep
     @MainActor
     @Test func thedisplayedFigureMovesWithNoProgressAtAll() async throws {
         let client = PrefillOnlyClient()
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: client)
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -162,7 +162,7 @@ private final class PrefillOnlyClient: AppInferenceClient, AppInferenceMemoryRep
     @MainActor
     @Test func allThreeMemoryFiguresFollowARun() async throws {
         let client = PrefillOnlyClient()
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: client)
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -220,7 +220,7 @@ private final class PrefillOnlyClient: AppInferenceClient, AppInferenceMemoryRep
     @MainActor
     @Test func eachRunGetsANewIdentity() async throws {
         let client = MockInferenceClient(response: "answer", tokenDelayNanos: 1)
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: client)
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -388,7 +388,7 @@ private final class SilentReporterClient: AppInferenceClient,
 @Suite struct AppInferenceOnlyMemoryTests {
     @MainActor
     @Test func anUnreportingServiceShowsNothingRatherThanTheAppsOwnMemory() throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: SilentReporterClient())
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)
@@ -402,7 +402,7 @@ private final class SilentReporterClient: AppInferenceClient,
     /// figure is the right one.
     @MainActor
     @Test func inProcessInferenceReportsThisProcess() throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(client: MockInferenceClient())
         model.modelPathText = directory.path
         model.loadState = .ready(modelDirectory: directory, loadSeconds: 1)

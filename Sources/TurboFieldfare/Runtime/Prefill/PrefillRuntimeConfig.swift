@@ -275,6 +275,13 @@ public struct PrefillRuntimeConfig: Sendable, Equatable {
         PrefillRuntimeConfig(mode: .off, chunkTokens: 128)
     }
 
+    /// The longest prefix of `tokenCount` tokens that ends where a chunk ends.
+    /// Stopping there and resuming plans the same chunks as one whole prefill.
+    public func alignedPrefixLength(_ tokenCount: Int) -> Int {
+        let chunk = max(1, min(chunkTokens, Self.maxChunkTokens))
+        return max(0, tokenCount) / chunk * chunk
+    }
+
     public static var defaultChunked: PrefillRuntimeConfig {
         production(chunkTokens: 128)
     }

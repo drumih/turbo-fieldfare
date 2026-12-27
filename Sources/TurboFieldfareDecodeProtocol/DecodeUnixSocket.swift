@@ -36,7 +36,10 @@ public enum DecodeUnixSocket {
         }
     }
 
-    public static func listenAndAccept(path: String) throws
+    /// - Parameter timeout: how long to wait for the app. Nil waits forever,
+    ///   which is only right for a service someone started by hand: the app that
+    ///   launched one can die before it connects, and nothing else ends the wait.
+    public static func listenAndAccept(path: String, timeout: Duration? = nil) throws
         -> (input: FileHandle, output: FileHandle) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
@@ -57,7 +60,8 @@ public enum DecodeUnixSocket {
                 throw POSIXError(.init(rawValue: errno) ?? .EIO)
             }
             guard listen(fd, 1) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-            let accepted = try acceptFromOwner(fd)
+            let accepted = try acceptFromOwner(
+                fd, deadline: timeout.map { ContinuousClock.now + $0 })
             Darwin.close(fd)
             listeningClosed = true
             do {
@@ -78,9 +82,18 @@ public enum DecodeUnixSocket {
     /// Accepts only a connection from this user, dropping anything else and
     /// continuing to listen, so a probe cannot deny the real client its
     /// connection.
-    private static func acceptFromOwner(_ listening: Int32) throws -> Int32 {
+    private static func acceptFromOwner(_ listening: Int32,
+                                        deadline: ContinuousClock.Instant?) throws -> Int32 {
         let owner = getuid()
         while true {
+            if let deadline {
+                let left = max(0, (deadline - .now) / .milliseconds(1))
+                var waiting = pollfd(fd: listening, events: Int16(POLLIN), revents: 0)
+                let ready = poll(&waiting, 1, Int32(left.rounded(.up)))
+                if ready < 0, errno == EINTR { continue }
+                guard ready != 0 else { throw POSIXError(.ETIMEDOUT) }
+                guard ready > 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            }
             let accepted = Darwin.accept(listening, nil, nil)
             guard accepted >= 0 else {
                 if errno == EINTR { continue }

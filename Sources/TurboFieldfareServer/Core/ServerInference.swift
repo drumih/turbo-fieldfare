@@ -519,6 +519,14 @@ public actor ServerModelSession: ServerInferenceBackend {
     private let promptCacheMode: ServerPromptCacheMode
     private let promptCacheDomain: ServerPromptCacheDomain
     private var promptCache = ServerPromptCache()
+    private let promptSSDCache: ServerSSDPromptCache?
+    private let promptPrefixKV: RunnerKVSlotSource
+    private var promptSSDCacheUpkeep: Task<Void, Never>?
+    private nonisolated let promptSSDCacheStatusBox: KVSlotPoolStatusBox?
+
+    public nonisolated var promptSSDCacheStatus: ServerSSDPromptCacheStatus? {
+        promptSSDCacheStatusBox?.value
+    }
     public nonisolated let visionCapability: String
     private let visionRuntime: VisionRuntime?
     private let visionResidencyPolicy: VisionResidencyPolicy
@@ -553,6 +561,7 @@ public actor ServerModelSession: ServerInferenceBackend {
                             visionPackURL: URL? = nil,
                             visionResidencyPolicy: VisionResidencyPolicy = .onDemand,
                             promptCacheMode: ServerPromptCacheMode = .singlePrefix,
+                            promptSSDCachePolicy: ServerSSDPromptCachePolicy? = nil,
                             runtimeConfiguration: RuntimeConfiguration) async throws -> ServerModelSession {
         let tokenizerFolder = GFTokenizer.tokenizerFolder(forModelDirectory: modelDirectory)
         guard let tokenizerFolder else {
@@ -632,7 +641,7 @@ public actor ServerModelSession: ServerInferenceBackend {
             visionRuntime = nil
             visionCapability = "missing"
         }
-        return ServerModelSession(context: context,
+        let session = ServerModelSession(context: context,
                                   model: model,
                                   tokenizer: tokenizer,
                                   runner: runner,
@@ -640,10 +649,13 @@ public actor ServerModelSession: ServerInferenceBackend {
                                   prefillConfig: runtime.prefillConfig,
                                   maxContext: maxContext,
                                   promptCacheMode: promptCacheMode,
+                                  promptSSDCachePolicy: promptSSDCachePolicy,
                                   promptCacheDomain: promptCacheDomain,
                                   visionRuntime: visionRuntime,
                                   visionCapability: visionCapability,
                                   visionResidencyPolicy: visionResidencyPolicy)
+        await session.startPromptSSDCacheUpkeep()
+        return session
     }
 
     static func hardwareVisionCapability(
@@ -670,6 +682,7 @@ public actor ServerModelSession: ServerInferenceBackend {
                  prefillConfig: PrefillRuntimeConfig,
                  maxContext: Int,
                  promptCacheMode: ServerPromptCacheMode,
+                 promptSSDCachePolicy: ServerSSDPromptCachePolicy?,
                  promptCacheDomain: ServerPromptCacheDomain,
                  visionRuntime: VisionRuntime?,
                  visionCapability: String,
@@ -682,10 +695,41 @@ public actor ServerModelSession: ServerInferenceBackend {
         self.prefillConfig = prefillConfig
         self.maxContext = maxContext
         self.promptCacheMode = promptCacheMode
+        self.promptPrefixKV = RunnerKVSlotSource(runner: runner)
+        let promptSSDCache = promptSSDCachePolicy.map { ServerSSDPromptCache(policy: $0) }
+        promptSSDCache?.open()
+        self.promptSSDCacheStatusBox = promptSSDCache?.statusBox
+        self.promptSSDCache = promptSSDCache
         self.promptCacheDomain = promptCacheDomain
         self.visionRuntime = visionRuntime
         self.visionResidencyPolicy = visionResidencyPolicy
         self.visionCapability = visionCapability
+    }
+
+    /// Releases the saved prefixes. Process exit does the same; closing here
+    /// lets the log say how much came back.
+    public func shutdown() {
+        promptSSDCacheUpkeep?.cancel()
+        promptSSDCache?.close()
+    }
+
+    /// An idle server gets no requests to clean up on.
+    private func startPromptSSDCacheUpkeep() {
+        guard promptSSDCache != nil else { return }
+        promptSSDCacheUpkeep = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(10 * 60))
+                } catch {
+                    return
+                }
+                await self?.releaseUnneededPromptSlots()
+            }
+        }
+    }
+
+    private func releaseUnneededPromptSlots() {
+        promptSSDCache?.releaseUnneeded()
     }
 
     public func generate(
@@ -923,9 +967,23 @@ public actor ServerModelSession: ServerInferenceBackend {
                 request: request,
                 renderedPromptIDs: renderedTextIDs,
                 tokenizer: tokenizer)
+            if cacheMatch.missReason != nil, let promptSSDCache,
+               let restored = try promptSSDCache.swapChat(
+                live: &promptCache,
+                promptIDs: renderedTextIDs,
+                kv: promptPrefixKV,
+                match: { saved in
+                    saved.match(
+                        domain: promptCacheDomain,
+                        request: request,
+                        renderedPromptIDs: renderedTextIDs,
+                        tokenizer: tokenizer)
+                }) {
+                cacheMatch = restored
+            }
         }
         let effectivePromptIDs: [Int32]
-        let completionStart: RawCompletionStart
+        var completionStart: RawCompletionStart
         var multimodalInput: MultimodalPrefillInput?
         switch cacheMatch {
         case .hit(let effective, let cached):
@@ -1003,6 +1061,32 @@ public actor ServerModelSession: ServerInferenceBackend {
         var shouldStop = false
 
         completionStarted = true
+        var savedPrefixTokens = 0
+        var savedPrefixSeconds = 0.0
+        if let promptSSDCache, completionStart == .reset, let renderedTextIDs {
+            let restored = try promptSSDCache.restoreSystemPrompt(
+                for: renderedTextIDs, into: promptPrefixKV)
+            if restored > 0 { completionStart = .resume(cachedPromptTokens: restored) }
+            let boundary = ServerSystemPrefixBoundary.locate(
+                promptIDs: renderedTextIDs,
+                messages: request.messages,
+                hasTools: !request.tools.isEmpty,
+                endOfTurnID: tokenizer.endOfTurnID).map(prefillConfig.alignedPrefixLength)
+            if let boundary, promptSSDCache.shouldSaveSystemPrompt(
+                boundary: boundary, restored: restored,
+                promptCount: renderedTextIDs.count, kv: promptPrefixKV) {
+                let systemPrompt = Array(renderedTextIDs.prefix(boundary))
+                savedPrefixSeconds = try await runRawPromptPrefill(
+                    producer: runner,
+                    promptIds: systemPrompt,
+                    prefillConfig: prefillConfig,
+                    start: completionStart,
+                    scratch: scratch)
+                savedPrefixTokens = boundary - restored
+                promptSSDCache.saveSystemPrompt(systemPrompt, kv: promptPrefixKV)
+                completionStart = .resume(cachedPromptTokens: boundary)
+            }
+        }
         let result = try await runRawCompletion(
             producer: runner,
             tokenizer: tokenizer,
@@ -1129,8 +1213,8 @@ public actor ServerModelSession: ServerInferenceBackend {
             usage: OpenAIUsage(promptTokens: result.prefillTokens,
                                completionTokens: result.newTokens,
                                totalTokens: result.prefillTokens + result.newTokens,
-                               cachedTokens: result.cachedPromptTokens),
-            prefillSeconds: result.prefillSeconds,
+                               cachedTokens: result.cachedPromptTokens - savedPrefixTokens),
+            prefillSeconds: result.prefillSeconds + savedPrefixSeconds,
             decodeSeconds: result.decodeSeconds)
     }
 

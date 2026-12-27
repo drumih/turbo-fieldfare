@@ -182,6 +182,19 @@ import Metal
         #expect(kv.highWaterPosition == 1_355)
     }
 
+    /// A chunk that failed after writing its rows left the cursor behind them.
+    /// The rewind was allowed, and the next turns read rows of later positions.
+    @Test func rewindCountsRowsWrittenByAChunkThatNeverCommitted() throws {
+        let (_, kv) = try makeManager(maxContext: 4_096, fp16RingEnabled: true)
+        kv.advance(by: 2_000)
+        kv.recordUncommittedWrite(through: 2_128)
+        #expect(kv.position == 2_000)
+        #expect(kv.canRewind(to: 2_000))
+        #expect(!kv.canRewind(to: 1_999))
+        kv.reset()
+        #expect(kv.highWaterPosition == 0)
+    }
+
     @Test func rewindShortSessionRingNeverWrapsSoDepthIsFree() throws {
         let (_, kv) = try makeManager(maxContext: 16, fp16RingEnabled: true)
         kv.advance(by: 10)

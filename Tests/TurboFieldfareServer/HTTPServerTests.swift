@@ -280,6 +280,7 @@ struct HTTPServerTests {
         let health = try await URLSession.shared.data(
             from: URL(string: "http://127.0.0.1:\(port)/health")!).0
         #expect(String(decoding: health, as: UTF8.self).contains(#""status":"ok""#))
+        #expect(!String(decoding: health, as: UTF8.self).contains("prompt_ssd_cache"))
 
         let models = try await URLSession.shared.data(
             from: URL(string: "http://127.0.0.1:\(port)/v1/models")!).0
@@ -804,6 +805,30 @@ struct HTTPServerTests {
         #expect(await backend.generationCount == 1)
 
         Darwin.close(socket)
+        try await server.shutdown()
+    }
+
+    @Test func healthReportsTheSSDPromptCacheWhenItIsOn() async throws {
+        var status = ServerSSDPromptCacheStatus()
+        status.slotLimit = 4
+        status.restoredTokens = 1_280
+        status.state = .savingPaused
+        status.skipped = ["low-disk": 2]
+        let server = TurboFieldfareHTTPServer(
+            modelID: "test-model",
+            queueLimit: 1,
+            backend: ScriptedServerBackend(),
+            promptSSDCacheStatus: { [status] in status })
+        let channel = try await server.start(port: 0)
+        let port = try #require(channel.localAddress?.port)
+        let data = try await URLSession.shared.data(
+            from: URL(string: "http://127.0.0.1:\(port)/health")!).0
+        let body = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let cache = try #require(body["prompt_ssd_cache"] as? [String: Any])
+        #expect(cache["state"] as? String == "saving-paused")
+        #expect(cache["skipped"] as? [String: Int] == ["low-disk": 2])
+        #expect(cache["slot_limit"] as? Int == 4)
+        #expect(cache["restored_tokens"] as? Int == 1_280)
         try await server.shutdown()
     }
 

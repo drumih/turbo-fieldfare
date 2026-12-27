@@ -11,7 +11,7 @@ import TurboFieldfareRepackCore
     private func model(_ installer: MockVisionPackInstallerClient) -> AppModel {
         let model = AppModel(visionInstaller: installer)
         model.visionInstallState = .readyToActivate(
-            FileManager.default.temporaryDirectory)
+            TestModelDirectory.empty)
         return model
     }
 
@@ -83,7 +83,7 @@ import TurboFieldfareRepackCore
         // Activating again is allowed: nothing was consumed.
         #expect(installer.activationCount == 1)
         model.visionInstallState = .readyToActivate(
-            FileManager.default.temporaryDirectory)
+            TestModelDirectory.empty)
         #expect(model.canActivateVisionPack)
     }
 

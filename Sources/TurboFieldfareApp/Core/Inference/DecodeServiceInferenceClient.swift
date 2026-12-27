@@ -5,7 +5,8 @@ import TurboFieldfare
 import TurboFieldfareDecodeProtocol
 
 public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
-    AppInferenceMemoryReporting, AppInferenceTranscriptReporting, @unchecked Sendable {
+    AppInferenceMemoryReporting, AppInferenceTranscriptReporting, AppChatSlotClient,
+    @unchecked Sendable {
     private struct Connection {
         var input: FileHandle?
         var responses: DecodeServiceResponseRouter?
@@ -29,7 +30,13 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
     /// service stops answering.
     public static let conversationRestoreTimeout: Duration = .seconds(1_800)
 
+    /// A slot change does no model work; like a reset, it only waits its turn.
+    static let chatSlotTimeout: Duration = .seconds(60)
+
     private let connection = Mutex(Connection())
+    /// Kept here because a service starts with none and learns it from a load.
+    private let chatSlotCount = Mutex(0)
+    private let latestChatSlots = Mutex(AppChatSlotStatus())
     private let commandWriteLock = NSLock()
     private let appDataDirectory: URL
     private let serviceURL: URL
@@ -109,6 +116,55 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
         }
         inferenceMemory.withLock { $0 = nil }
         inferenceTowerMemory.withLock { $0 = nil }
+        // The saved chats went with the service.
+        latestChatSlots.withLock { $0 = AppChatSlotStatus() }
+    }
+
+    public var chatSlotStatus: AppChatSlotStatus {
+        latestChatSlots.withLock { $0 }
+    }
+
+    public func setChatSlotCount(_ count: Int) async {
+        let changed = chatSlotCount.withLock { current in
+            defer { current = count }
+            return current != count
+        }
+        if changed { await changeChatSlots(DecodeChatSlotsRequest(count: count)) }
+    }
+
+    public func clearChatSlots() async {
+        await changeChatSlots(DecodeChatSlotsRequest(clear: true))
+    }
+
+    public func forgetConversations(epochs: Set<UUID>) async {
+        guard !epochs.isEmpty else { return }
+        await changeChatSlots(DecodeChatSlotsRequest(forget: Array(epochs)))
+    }
+
+    /// Without a service there is nothing saved, so there is nothing to change.
+    ///
+    /// A missing answer leaves the connection alone: the command is queued and
+    /// will be applied, and losing a loaded model over it would cost far more
+    /// than a figure that is briefly out of date.
+    private func changeChatSlots(_ request: DecodeChatSlotsRequest) async {
+        guard let handles = currentHandles() else { return }
+        do {
+            try write(.chatSlots(request), to: handles.input, expecting: handles.responses)
+            record(try await handles.responses.next(
+                matching: request.requestID, timeout: Self.chatSlotTimeout))
+        } catch {
+            FileHandle.standardError.write(Data(
+                "The decode service did not confirm a chat slot change: \(error)\n".utf8))
+        }
+    }
+
+    private func record(_ event: DecodeServiceEvent) {
+        guard let status = event.chatSlots else { return }
+        latestChatSlots.withLock {
+            $0 = AppChatSlotStatus(chats: status.chats, limit: status.limit,
+                                   bytes: status.bytes, restores: status.restores,
+                                   problem: status.problem)
+        }
     }
 
     /// Runs a transport operation, dropping the connection if it fails.
@@ -170,7 +226,8 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
         let request = DecodeLoadRequest(
             modelPath: modelDirectory.path, maxContextTokens: maxContextTokens,
             runtimeOptions: Self.decodeRuntimeOptions(options),
-            forceLogitsHead: forceLogitsHead)
+            forceLogitsHead: forceLogitsHead,
+            chatSlotCount: chatSlotCount.withLock { $0 })
         try write(.load(request), to: handles.input, expecting: handles.responses)
         let event: DecodeServiceEvent
         do {
@@ -188,6 +245,8 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
             throw AppInferenceError.connectionLost(
                 "the decode service ended during model load: \(error)")
         }
+        // A load that fails has already dropped the saved chats.
+        record(event)
         switch event.kind {
         case .ready:
             break
@@ -210,6 +269,7 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
         try? write(.unload(requestID), to: handles.input, expecting: handles.responses)
         guard let event = try? await handles.responses.next(matching: requestID),
               event.kind == .unloaded else { return }
+        record(event)
         connection.withLock { $0.loadedDirectory = nil }
         inferenceMemory.withLock { $0 = nil }
         inferenceTowerMemory.withLock { $0 = nil }
@@ -370,6 +430,7 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
             try await handles.responses.next(
                 matching: requestID, timeout: Self.conversationResetTimeout)
         }
+        record(event)
         guard event.kind == .conversationReset else {
             throw AppInferenceError.unknown(
                 event.error ?? "decode service refused to start a new conversation")
@@ -407,7 +468,8 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
                     tokenLowerBound: $0.tokenLowerBound,
                     tokenCount: $0.tokenCount,
                     path: $0.fileURL.path,
-                    expectedDigest: $0.expectedDigest)
+                    expectedDigest: $0.expectedDigest,
+                    sourceDigest: $0.sourceDigest)
             },
             boundaryTokenIDs: lineage.boundaryTokenIDs,
             boundaryNeedsReplay: lineage.boundaryNeedsReplay,
@@ -423,6 +485,7 @@ public final class DecodeServiceInferenceClient: AppModelLifecycleClient,
             if let bytes = event.currentMemoryBytes {
                 inferenceMemory.withLock { $0 = bytes }
             }
+            record(event)
             switch event.kind {
             case .prefill:
                 if let done = event.prefillDone, let total = event.prefillTotal {

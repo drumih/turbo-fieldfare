@@ -39,6 +39,12 @@ model, so an unsupported combination fails immediately with the usage text.
 | RDADVISE | Off, Default, Bounded, Adaptive | `--rdadvise off\|default\|bounded\|adaptive` | Off | Applies experimental read advice. Its effect depends on the workload; it may help a short decode and slow a long one. |
 | Expert prefetch | On, off | `--early-expert-read off\|router` | Off | By default, reads one predicted next-layer expert into a separate 3.36 MB buffer. Native routing is unchanged; wrong predictions add unused reads. |
 
+The server alone has `--prompt-ssd-cache-slots` and `--prompt-ssd-cache-max-gb`,
+both described under
+[Keep prompts on SSD](OPENAI_SERVER.md#keep-prompts-on-ssd). The app has its own
+setting, **Settings > Keep Recent Chats on SSD**: Off, 2, 4 (default) or 8 chats,
+with a limit of 1 GB per chat counted together. It applies at once.
+
 In the app, changing context length, expert-cache slots, Expert prefetch, or RDADVISE requires a
 reload. Some sampling changes also require a reload because greedy and sampled
 generation use different output-head paths. Prompt-prefill settings apply to

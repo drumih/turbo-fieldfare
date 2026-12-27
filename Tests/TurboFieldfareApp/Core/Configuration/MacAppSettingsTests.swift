@@ -69,6 +69,16 @@ import Testing
         #expect(try Data(contentsOf: fileURL) == Data("not json".utf8))
     }
 
+    @Test(arguments: AppChatSlotOption.allowedCounts)
+    func chatSlotsRoundTrip(_ count: Int) throws {
+        let settings = MacAppSettings(chatSlots: count)
+        let decoded = try JSONDecoder().decode(
+            MacAppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded.chatSlots == count)
+        #expect(decoded.isValid())
+        #expect(!MacAppSettings(chatSlots: count + 1).isValid())
+    }
+
     @Test func invalidValuesArePreserved() throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -126,6 +136,7 @@ import Testing
         let settings = try JSONDecoder().decode(
             MacAppSettings.self, from: Data(json.utf8))
         #expect(settings.sidebarVisible)
+        #expect(settings.chatSlots == AppChatSlotOption.defaultCount)
         #expect(settings.version == 2)
     }
 

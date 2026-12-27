@@ -90,7 +90,7 @@ import Testing
     @MainActor
     @Test func defaultsUseSampledRequest() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "go"
 
         let request = try model.makeRequest()
@@ -110,7 +110,7 @@ import Testing
     @MainActor
     @Test func runDisabledWhenPromptEmpty() {
         let model = AppModel()
-        model.loadState = .ready(modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1)
+        model.loadState = .ready(modelDirectory: TestModelDirectory.empty, loadSeconds: 1)
         model.promptText = "   "
         #expect(!model.canRun)
     }
@@ -125,7 +125,7 @@ import Testing
     @MainActor
     @Test func disablingTopKNeutralizesBothTruncationControls() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "go"
         model.topKEnabled = false
         model.topPEnabled = true
@@ -138,7 +138,7 @@ import Testing
     @MainActor
     @Test func prefillToggleSurvivesRequestCreation() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "go"
 
         model.runtimeOptions.prefillEnabled = false
@@ -151,7 +151,7 @@ import Testing
     @MainActor
     @Test func adaptiveRDAdvicePolicySurvivesRequestCreation() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "go"
         model.runtimeOptions.rdadvisePolicy = .adaptive
 
@@ -162,7 +162,7 @@ import Testing
     @MainActor
     @Test func loadAffectingRuntimeChangeMarksReadySessionStale() {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
         model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
 
@@ -174,7 +174,7 @@ import Testing
     @MainActor
     @Test func contextChangeMarksReadySessionStale() {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
         model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
 
@@ -187,7 +187,7 @@ import Testing
     @MainActor
     @Test func appResponseLimitUsesSelectedContext() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "go"
         model.setMaxContextTokens(AppContextLengthOption.sixtyFourK.tokens)
 
@@ -197,7 +197,7 @@ import Testing
     @MainActor
     @Test func requestTimePrefillChangeDoesNotMarkReadySessionStale() {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
         model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
 
@@ -209,7 +209,7 @@ import Testing
     @MainActor
     @Test func newlineShortcutDoesNotMarkReadySessionStale() {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
         model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
 
@@ -222,7 +222,7 @@ import Testing
     @MainActor
     @Test func promptExamplesPreferenceDoesNotMarkReadySessionStale() {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
         model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
 
@@ -262,8 +262,8 @@ import Testing
     @Test func mockRunUpdatesOutputAndDiagnostics() async throws {
         let client = MockInferenceClient(response: "alpha beta", tokenDelayNanos: 1)
         let model = AppModel(client: client)
-        model.modelPathText = FileManager.default.temporaryDirectory.path
-        model.loadState = .ready(modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1)
+        model.modelPathText = TestModelDirectory.empty.path
+        model.loadState = .ready(modelDirectory: TestModelDirectory.empty, loadSeconds: 1)
         model.promptText = "go"
         model.maxNewTokensOverride = 4
         model.send()
@@ -364,11 +364,14 @@ import Testing
 
     @MainActor
     @Test func cancelAfterPartialOutputCanBeCleared() async throws {
-        let client = MockInferenceClient(response: "one two three four five", tokenDelayNanos: 20_000_000)
+        // Long enough that a busy machine cannot finish it before the cancel.
+        let client = MockInferenceClient(
+            response: Array(repeating: "word", count: 1_000).joined(separator: " "),
+            tokenDelayNanos: 20_000_000)
         client.prefillSteps = 0
         let model = readyModel(client: client)
         model.promptText = "stop after token"
-        model.maxNewTokensOverride = 10
+        model.maxNewTokensOverride = 1_000
         model.send()
 
         for _ in 0..<200 where model.liveTokenCount == 0 {
@@ -599,8 +602,8 @@ import Testing
     @MainActor
     private func readyModel(client: MockInferenceClient) -> AppModel {
         let model = AppModel(client: client)
-        model.modelPathText = FileManager.default.temporaryDirectory.path
-        model.loadState = .ready(modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1)
+        model.modelPathText = TestModelDirectory.empty.path
+        model.loadState = .ready(modelDirectory: TestModelDirectory.empty, loadSeconds: 1)
         return model
     }
 

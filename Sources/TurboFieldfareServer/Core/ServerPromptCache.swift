@@ -88,6 +88,10 @@ enum ServerPromptCacheMatch: Sendable, Equatable {
 struct ServerPromptCache: Sendable {
     private(set) var entry: ServerPromptCacheEntry?
 
+    init(entry: ServerPromptCacheEntry? = nil) {
+        self.entry = entry
+    }
+
     var kvBackedTokenIDs: [Int32]? { entry?.kvBackedTokenIDs }
     var inputMessageCount: Int? { entry?.inputMessages.count }
 

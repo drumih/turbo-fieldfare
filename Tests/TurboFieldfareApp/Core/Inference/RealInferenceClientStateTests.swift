@@ -7,6 +7,46 @@ import TurboFieldfare
 /// before any network or Metal work, idle cancel is a no-op, and a bad
 /// request fails the stream with a typed error.
 @Suite struct RealInferenceClientStateTests {
+    /// Prefill is chosen per request. When it was part of the load key, turning
+    /// it off after a load refused every message with `reloadRequired` while the
+    /// app, which leaves it out of `AppLoadedRuntimeKey`, offered no reload.
+    @Test func changingPrefillKeepsTheLoadedSessionUsable() {
+        let directory = URL(fileURLWithPath: "/tmp/model.gturbo")
+        let loaded = AppRuntimeOptions()
+        let loadedKey = SessionLoadKey(directory: directory, maxContext: 8_192, options: loaded)
+
+        var toggled = loaded
+        toggled.prefillEnabled = false
+        #expect(loadedKey == SessionLoadKey(directory: directory, maxContext: 8_192, options: toggled))
+
+        var resized = loaded
+        resized.prefillChunkTokens = 256
+        #expect(loadedKey == SessionLoadKey(directory: directory, maxContext: 8_192, options: resized))
+    }
+
+    /// Everything else is fixed at load, so a mismatch must still be refused.
+    @Test func everyLoadTimeChoiceStillRequiresAReload() {
+        let directory = URL(fileURLWithPath: "/tmp/model.gturbo")
+        let base = AppRuntimeOptions()
+        let loadedKey = SessionLoadKey(directory: directory, maxContext: 8_192, options: base)
+
+        var changed: [AppRuntimeOptions] = []
+        var value = base; value.expertCacheSlots = 32; changed.append(value)
+        value = base; value.expertCachePolicy = .lru; changed.append(value)
+        value = base; value.expertPrefetchEnabled.toggle(); changed.append(value)
+        value = base; value.rdadvisePolicy = .adaptive; changed.append(value)
+        value = base; value.modelVerification = .trustedInstall; changed.append(value)
+        value = base; value.visionResidencyPolicy = .keepReady; changed.append(value)
+        for options in changed {
+            #expect(loadedKey != SessionLoadKey(directory: directory, maxContext: 8_192, options: options))
+        }
+        #expect(loadedKey != SessionLoadKey(directory: directory, maxContext: 4_096, options: base))
+        #expect(loadedKey != SessionLoadKey(directory: directory, maxContext: 8_192, options: base,
+                                            forceLogitsHead: true))
+        #expect(loadedKey != SessionLoadKey(directory: URL(fileURLWithPath: "/tmp/other.gturbo"),
+                                            maxContext: 8_192, options: base))
+    }
+
     @Test func wrappedRestoreErrorsKeepClassificationAndFailureContext() {
         let drain = AppInferenceError.unknown("delayed writer failed")
         let cancelled = RequestCompletionFailure(primary: CancellationError(), drain: drain)

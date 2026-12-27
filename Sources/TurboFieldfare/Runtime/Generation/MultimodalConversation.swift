@@ -334,6 +334,13 @@ public actor MultimodalConversation {
     }
 
     public var kvTokenCount: Int { kvTokenIDs.count }
+    /// The tokens the KV holds, or nil when it no longer matches them. Readable
+    /// after `invalidate()`, which is when a caller may save the KV.
+    public var savableTokenIDs: [Int32]? {
+        guard !generating, !lineageBroken, !kvTokenIDs.isEmpty,
+              runner.continuationPosition == kvTokenIDs.count else { return nil }
+        return kvTokenIDs
+    }
     public var hasStagedTurn: Bool { pending != nil }
     public var isClosed: Bool { closed }
     public var isUsable: Bool { !closed && !lineageBroken }
@@ -678,22 +685,7 @@ public actor MultimodalConversation {
         guard kvTokenIDs.isEmpty else {
             throw MultimodalConversationError.lineageNotEmpty(kvTokens: kvTokenIDs.count)
         }
-        guard !lineage.tokenIDs.isEmpty else {
-            throw MultimodalConversationError.emptyTurn
-        }
-        try lineage.validateTokenIDs(vocabSize: model.config.vocabSize)
-        // The headroom `generate` will require of the smallest turn, not just
-        // of the lineage. Restoring a conversation that could not then take a
-        // turn would put minutes of prefill behind a composer that refuses
-        // everything typed into it.
-        guard ConversationGenerationReserve.fitsLineage(
-            tokens: lineage.promptPrefixCount, maxContext: maxContext) else {
-            throw MultimodalConversationError.contextExhausted(
-                prompt: lineage.promptPrefixCount
-                    + ConversationGenerationReserve.turnEnvelope,
-                reserve: ConversationGenerationReserve.tokens,
-                maxContext: maxContext)
-        }
+        try requireRestorable(lineage)
         if !lineage.images.isEmpty, visionRuntime == nil {
             throw MultimodalConversationError.imageUnavailable(
                 reason: visionRuntimeError.map(String.init(describing:)))
@@ -789,6 +781,49 @@ public actor MultimodalConversation {
         kvTokenIDs = lineage.tokenIDs
         uncommittedBoundary = lineage.uncommittedBoundary
         boundaryNeedsReplay = lineage.boundaryNeedsReplay
+    }
+
+    /// Takes over a KV the caller has already loaded for `lineage`, such as one
+    /// read back from an SSD slot.
+    ///
+    /// Refuses what `restore` refuses, and a KV whose length is not the
+    /// lineage's. It cannot check the contents: matching the tokens and images
+    /// to the saved KV is the caller's job.
+    public func adoptLoadedKV(for lineage: MultimodalConversationLineage) throws {
+        guard !closed else { throw MultimodalConversationError.closed }
+        guard !lineageBroken else { throw MultimodalConversationError.lineageBroken }
+        guard !generating, !resetting else { throw MultimodalConversationError.busy }
+        guard kvTokenIDs.isEmpty else {
+            throw MultimodalConversationError.lineageNotEmpty(kvTokens: kvTokenIDs.count)
+        }
+        try requireRestorable(lineage)
+        guard runner.continuationPosition == lineage.tokenIDs.count else {
+            throw MultimodalConversationError.lineageRecoveryFailed(
+                reason: "the loaded KV holds \(runner.continuationPosition) tokens, not "
+                    + "the \(lineage.tokenIDs.count) recorded")
+        }
+        kvTokenIDs = lineage.tokenIDs
+        uncommittedBoundary = lineage.uncommittedBoundary
+        boundaryNeedsReplay = lineage.boundaryNeedsReplay
+    }
+
+    private func requireRestorable(_ lineage: MultimodalConversationLineage) throws {
+        guard !lineage.tokenIDs.isEmpty else {
+            throw MultimodalConversationError.emptyTurn
+        }
+        try lineage.validateTokenIDs(vocabSize: model.config.vocabSize)
+        // The headroom `generate` will require of the smallest turn, not just
+        // of the lineage. Restoring a conversation that could not then take a
+        // turn would put minutes of prefill behind a composer that refuses
+        // everything typed into it.
+        guard ConversationGenerationReserve.fitsLineage(
+            tokens: lineage.promptPrefixCount, maxContext: maxContext) else {
+            throw MultimodalConversationError.contextExhausted(
+                prompt: lineage.promptPrefixCount
+                    + ConversationGenerationReserve.turnEnvelope,
+                reserve: ConversationGenerationReserve.tokens,
+                maxContext: maxContext)
+        }
     }
 
     private struct EncodedTurn {

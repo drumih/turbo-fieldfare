@@ -186,6 +186,44 @@ usage.prompt_tokens_details.cached_tokens
 The server retains one prefix. A different or incompatible history replaces
 it. Use `--prompt-cache-mode off` to disable reuse.
 
+### Keep prompts on SSD
+
+The server can also keep prompts on SSD while it runs, so they are not processed
+again:
+
+- **System prompts with their tools**, reused by any chat that starts the same way.
+- **Whole chats** that another chat pushed out of memory, for when a client
+  switches between them.
+
+```bash
+.build/release/TurboFieldfareServer \
+  --model scratch/gemma4.gturbo \
+  --prompt-ssd-cache-slots 4
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `--prompt-ssd-cache-slots` | 0 (off) | How many system prompts and chats to keep, up to 16. A new one overwrites the least recently used. |
+| `--prompt-ssd-cache-max-gb` | 4 | Disk limit for all slots together. |
+
+- Clients need no change. The server finds the system prompt itself and matches
+  everything exactly, so an edited system prompt or tool list is saved as a new
+  one.
+- Each slot takes about 210 MB plus 20 KB per token: about 0.4 GB for 10,000
+  tokens.
+- The first chat with a new system prompt writes it. Later requests read it back
+  and report the reused tokens in `cached_tokens`.
+- Nothing is left on disk. The files have no name, so macOS frees the space when
+  the server stops, even after a crash. A restarted server starts empty.
+- Prompts under 1,024 tokens are not saved. A request with images does not use a
+  saved system prompt, but a whole chat is saved with its images.
+- Saving stops when less than 10 GB of disk would stay free.
+- It needs `--prompt-cache-mode single-prefix`, `--prefill on` and a temporary
+  folder on a local APFS disk, which are the defaults on a Mac.
+
+`/health` shows slot count, bytes and restores under `prompt_ssd_cache` while the
+cache is on.
+
 Cache misses and rejected prefix publication include a reason code in the
 server log, such as `history-diverged` or `stop-string-filtered`. These cache
 diagnostics contain no prompt, response, tool payload or image content. Cache
