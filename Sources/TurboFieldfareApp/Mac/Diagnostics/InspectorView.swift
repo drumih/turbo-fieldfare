@@ -395,6 +395,36 @@ struct InspectorView: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier(.inspectorExpertPrefetch)
                 .help("Read predicted experts ahead during generation. Reload the model to apply changes.")
+            LabeledContent("Prediction") {
+                Picker("Prediction", selection: Binding(
+                    get: { model.runtimeOptions.expertPrefetchGuess },
+                    set: { model.setExpertPrefetchGuess($0) })) {
+                    ForEach(AppExpertPrefetchGuess.allCases) { guess in
+                        Text(guess.label).tag(guess)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(.inspectorExpertPrefetchGuess)
+                .help("Fitted adds a correction fitted for this model to the next layer's router, which predicts more experts correctly. Router uses the next layer's own router. Reload the model to apply changes.")
+            }
+            .disabled(!model.runtimeOptions.expertPrefetchEnabled)
+            LabeledContent("Reads per layer") {
+                Picker("Reads per layer", selection: Binding(
+                    get: { model.runtimeOptions.expertPrefetchReadsPerLayer },
+                    set: { model.setExpertPrefetchReadsPerLayer($0) })) {
+                    ForEach(AppRuntimeOptions.allowedExpertPrefetchReads, id: \.self) { reads in
+                        Text("\(reads)").tag(reads)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier(.inspectorExpertPrefetchReads)
+                .help("How many predicted experts to read ahead per layer. Each read uses a 3.4 MB buffer. Reload the model to apply changes.")
+            }
+            .disabled(!model.runtimeOptions.expertPrefetchEnabled)
             Text("Expert prefetch can speed up generation on devices with less RAM, but may slow it down on devices with more RAM.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

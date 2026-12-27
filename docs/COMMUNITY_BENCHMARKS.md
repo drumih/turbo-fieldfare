@@ -76,8 +76,8 @@ Open a [benchmark issue](https://github.com/drumih/turbo-fieldfare/issues/new?te
 with:
 
 - the system file and all three measured stdout/stderr pairs;
-- the exact command, effective prefetch setting (`false` for off, `true` for
-  router), and any overrides;
+- the exact command, effective prefetch setting (`off`, `router` or `fitted`),
+  and any overrides;
 - storage, power mode, other active workloads and protocol deviations.
 
 Keep full stderr, including token counts, timing and `[early-read ...]` when
@@ -86,17 +86,22 @@ present. Missing historical settings remain `unknown`.
 ## Optional speculative prefetch comparison
 
 Use the same release binary, model, host, settings and per-case seeds; change
-only `--early-expert-read off` to `router`. Save each run separately. Do not
-purge caches, rebuild, change settings or enable diagnostics between modes.
+only `--early-expert-read off` to `router` or `fitted`. Enabled modes read two
+experts per layer, the default; rows before that default used one
+(`TURBO_FIELDFARE_EARLY_EXPERT_READS=1`). Save each run
+separately. Do not purge caches, rebuild, change settings or enable diagnostics
+between modes.
 
 | Stage | Case order | Mode order per case |
 | --- | --- | --- |
-| Discarded warmups | Short, medium, long | Off, router |
-| Measured pair 1 | Short, medium, long | Off, router |
-| Measured pair 2 | Long, medium, short | Router, off |
+| Discarded warmups | Short, medium, long | Off, router, fitted |
+| Measured pair 1 | Short, medium, long | Off, router, fitted |
+| Measured pair 2 | Long, medium, short | Fitted, router, off |
 
-These are 18 fresh processes. Report each case and pair separately:
-`100 * (router_tok_s / off_tok_s - 1)`. Require matching complete output bytes,
+These are 27 fresh processes; leave `fitted` out of every row for the 18-process
+off/router comparison. Report each case and pair separately:
+`100 * (router_tok_s / off_tok_s - 1)` and
+`100 * (fitted_tok_s / router_tok_s - 1)`. Require matching complete output bytes,
 token counts and `endOfTurn`; investigate mismatches before interpreting speed.
 Report raw rates, run order and request latency as well as percentages. Two
 pairs are preliminary; retain mixed and negative results.

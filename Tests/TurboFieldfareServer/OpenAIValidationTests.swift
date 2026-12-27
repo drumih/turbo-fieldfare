@@ -1016,7 +1016,7 @@ struct ServerArgumentTests {
         #expect(arguments.prefillChunkTokens == 128)
         #expect(arguments.rdadvisePolicy == .off)
         #expect(arguments.earlyExpertRead == .off)
-        #expect(ServerArguments.usage.contains("off or router (default off)"))
+        #expect(ServerArguments.usage.contains("off, router or fitted (default off)"))
     }
 
     /// The server rejected `--prefill-chunk-tokens auto` while the CLI accepted

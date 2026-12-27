@@ -31,7 +31,7 @@ body:
     id: command
     attributes:
       label: Command and runtime controls
-      description: Include the exact command and whether expert prefetch was on or off.
+      description: Include the exact command and the expert prefetch setting: off, router or fitted.
       render: shell
     validations:
       required: true

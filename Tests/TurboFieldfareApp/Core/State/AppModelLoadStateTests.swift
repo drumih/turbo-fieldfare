@@ -35,6 +35,32 @@ import Testing
     }
 
     @MainActor
+    @Test func expertPrefetchPredictionAndReadsRequireReload() throws {
+        let directory = try makeCompleteModelInstall("expert-prefetch-guess-reload")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(modelDirectory: directory, client: MockLifecycleInferenceClient())
+        model.promptText = "go"
+        model.setExpertPrefetchEnabled(true)
+        model.applyLoadState(.ready(modelDirectory: directory, loadSeconds: 0))
+        #expect(!model.hasStaleLoadedRuntime)
+
+        model.setExpertPrefetchGuess(.router)
+        #expect(model.hasStaleLoadedRuntime)
+        #expect(!model.canRun)
+        #expect(try model.makeRequest().runtimeOptions.expertPrefetchGuess == .fitted)
+        model.setExpertPrefetchGuess(.fitted)
+        #expect(!model.hasStaleLoadedRuntime)
+
+        model.setExpertPrefetchReadsPerLayer(1)
+        #expect(model.hasStaleLoadedRuntime)
+        #expect(!model.canRun)
+        #expect(try model.makeRequest().runtimeOptions.expertPrefetchReadsPerLayer == 2)
+        model.setExpertPrefetchReadsPerLayer(2)
+        #expect(!model.hasStaleLoadedRuntime)
+        #expect(model.canRun)
+    }
+
+    @MainActor
     @Test func runRequiresReadyState() {
         let model = AppModel()
         model.promptText = "go"

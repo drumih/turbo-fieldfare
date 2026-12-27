@@ -110,7 +110,7 @@ resident set size; and **NLL** is negative log-likelihood. See
 | [CACHE-07](summaries/03-expert-cache-prediction-and-layout.md#cache-07) — Offset read order | First win failed to repeat. | Rejected. |
 | [CACHE-08](summaries/03-expert-cache-prediction-and-layout.md#cache-08) — Packed layout | Natural text +3.61%; near-4K decode -16.1% and prefill worse. | Rejected. |
 | [CACHE-09](summaries/03-expert-cache-prediction-and-layout.md#cache-09) — APFS preallocation | Fragmentation observed; candidate not built. | Unexecuted hypothesis. |
-| [CACHE-10](summaries/03-expert-cache-prediction-and-layout.md#cache-10) — Next-layer router prefetch | Paired tests improved decode on the tested M2 and slowed it on the tested M5 Pro. | Retained opt-in; off by default in 0.10.0. |
+| [CACHE-10](summaries/03-expert-cache-prediction-and-layout.md#cache-10) — Next-layer router prefetch | Paired tests improved decode on the tested M2 and M1 and slowed it on the tested M5 Pro; the fitted guess beat router by +4.0 to +7.7% on the M1. | Retained opt-in; off by default in 0.10.0; `fitted` opt-in. |
 
 ### RDADVISE
 

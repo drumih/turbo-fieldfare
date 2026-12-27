@@ -285,7 +285,8 @@ public func run(args: Args,
             stderr.write(Data(footer.utf8))
             stderr.write(Data(loadedRequestFooter(completed.timing).utf8))
             if let early = runner.earlyExpertReadStats {
-                stderr.write(Data(earlyExpertReadFooter(early).utf8))
+                stderr.write(Data(earlyExpertReadFooter(
+                    early, guess: runner.earlyExpertReadGuess).utf8))
             }
         }
         return RunResult(exitCode: 0)
@@ -480,13 +481,15 @@ private func errored(_ stderr: FileHandle, _ message: String, _ code: Int32) -> 
 
 /// Prefetch counters stay separate from the timing footer parsed by benchmark
 /// tools. Counts are per decode forward; precision is the share of reads used.
-func earlyExpertReadFooter(_ stats: EarlyExpertReadStats) -> String {
+func earlyExpertReadFooter(_ stats: EarlyExpertReadStats,
+                           guess: RuntimeEarlyExpertRead) -> String {
     func perForward(_ total: UInt64) -> String {
         guard stats.forwards > 0 else { return "n/a" }
         return String(format: "%.2f", Double(total) / Double(stats.forwards))
     }
     let precision = stats.precision.map { String(format: "%.3f", $0) } ?? "n/a"
-    return "[early-read needed/tok=\(perForward(stats.misses))"
+    return "[early-read guess=\(guess.rawValue)"
+        + " needed/tok=\(perForward(stats.misses))"
         + " loaded-early/tok=\(perForward(stats.used))"
         + " reads/tok=\(perForward(stats.reads))"
         + " precision=\(precision)]\n"

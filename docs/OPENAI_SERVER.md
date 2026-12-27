@@ -64,7 +64,7 @@ defaults. See [Runtime controls](RUNTIME_CONTROLS.md) for what each one does.
 
 Without these flags the server runs the production defaults: 16 expert-cache
 slots, LFU eviction, chunked prefill on with 128-token chunks, and prefetch and
-read advice off. `--early-expert-read router` opts in at server startup; it is
+read advice off. `--early-expert-read router` or `fitted` opts in at server startup; it is
 not a Chat Completions request field.
 
 `--prefill-chunk-tokens auto` runs at the cap,

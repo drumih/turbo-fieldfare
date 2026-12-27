@@ -5,6 +5,8 @@ public struct DecodeRuntimeOptions: Codable, Sendable, Equatable {
     public var expertCachePolicy: String
     public var prefillEnabled: Bool
     public var expertPrefetchEnabled: Bool
+    public var expertPrefetchGuess: String
+    public var expertPrefetchReadsPerLayer: Int
     public var prefillChunkTokens: Int
     public var rdadvisePolicy: String
     public var modelVerification: String
@@ -14,6 +16,8 @@ public struct DecodeRuntimeOptions: Codable, Sendable, Equatable {
                 expertCachePolicy: String = "lfu",
                 prefillEnabled: Bool = true,
                 expertPrefetchEnabled: Bool = false,
+                expertPrefetchGuess: String = "fitted",
+                expertPrefetchReadsPerLayer: Int = 2,
                 prefillChunkTokens: Int = 128,
                 rdadvisePolicy: String = "off",
                 modelVerification: String = "full-sha256",
@@ -22,6 +26,8 @@ public struct DecodeRuntimeOptions: Codable, Sendable, Equatable {
         self.expertCachePolicy = expertCachePolicy
         self.prefillEnabled = prefillEnabled
         self.expertPrefetchEnabled = expertPrefetchEnabled
+        self.expertPrefetchGuess = expertPrefetchGuess
+        self.expertPrefetchReadsPerLayer = expertPrefetchReadsPerLayer
         self.prefillChunkTokens = prefillChunkTokens
         self.rdadvisePolicy = rdadvisePolicy
         self.modelVerification = modelVerification
@@ -30,6 +36,7 @@ public struct DecodeRuntimeOptions: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case expertCacheSlots, expertCachePolicy, prefillEnabled, expertPrefetchEnabled
+        case expertPrefetchGuess, expertPrefetchReadsPerLayer
         case prefillChunkTokens, rdadvisePolicy, modelVerification, visionResidencyPolicy
     }
 
@@ -40,6 +47,10 @@ public struct DecodeRuntimeOptions: Codable, Sendable, Equatable {
         prefillEnabled = try container.decode(Bool.self, forKey: .prefillEnabled)
         expertPrefetchEnabled = container.contains(.expertPrefetchEnabled)
             ? try container.decode(Bool.self, forKey: .expertPrefetchEnabled) : false
+        expertPrefetchGuess = try container.decodeIfPresent(
+            String.self, forKey: .expertPrefetchGuess) ?? "fitted"
+        expertPrefetchReadsPerLayer = try container.decodeIfPresent(
+            Int.self, forKey: .expertPrefetchReadsPerLayer) ?? 2
         prefillChunkTokens = try container.decode(Int.self, forKey: .prefillChunkTokens)
         rdadvisePolicy = try container.decode(String.self, forKey: .rdadvisePolicy)
         modelVerification = try container.decode(String.self, forKey: .modelVerification)
