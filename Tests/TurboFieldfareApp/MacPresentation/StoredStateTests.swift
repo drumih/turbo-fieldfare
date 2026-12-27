@@ -163,7 +163,8 @@ import TurboFieldfareAppCore
     }
 
     private func rendered(_ label: String = "state update", _ predicate: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(3)
+        // Other window tests share the main thread and can hold it for seconds.
+        let deadline = ContinuousClock.now + .seconds(30)
         while !predicate(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }

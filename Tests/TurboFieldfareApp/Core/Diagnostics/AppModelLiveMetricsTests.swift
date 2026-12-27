@@ -48,8 +48,8 @@ import Testing
     @Test func runResetsLiveMetricsAndEntersPrefill() async {
         let client = MockInferenceClient(response: "one two", tokenDelayNanos: 1_000_000_000)
         let model = AppModel(client: client)
-        model.modelPathText = FileManager.default.temporaryDirectory.path
-        model.loadState = .ready(modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1)
+        model.modelPathText = TestModelDirectory.empty.path
+        model.loadState = .ready(modelDirectory: TestModelDirectory.empty, loadSeconds: 1)
         model.apply(.token(AppTokenEvent(
             index: 9, textDelta: "z", elapsedDecodeSeconds: 5)))
         model.promptText = "go"

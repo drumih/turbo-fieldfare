@@ -28,7 +28,7 @@ import Testing
 
     @MainActor
     private func readyModel(_ client: FakeInferenceClient) async throws -> AppModel {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(modelDirectory: directory, client: client)
         model.modelPathText = directory.path
         try await client.ensureLoaded(

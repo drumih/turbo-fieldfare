@@ -10,7 +10,7 @@ import Testing
     @MainActor
     @Test func aLatePhaseNeverOverwritesANewerOne() async throws {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
 
         model.applyLoadState(.loading(.validatingDirectory), generation: 0, sequence: 1)
@@ -28,7 +28,7 @@ import Testing
     @MainActor
     @Test func phasesInOrderAreAllApplied() async throws {
         let model = AppModel(client: MockLifecycleInferenceClient())
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         model.modelPathText = directory.path
 
         model.applyLoadState(.loading(.validatingDirectory), generation: 0, sequence: 1)

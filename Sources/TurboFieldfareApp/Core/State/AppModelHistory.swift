@@ -227,6 +227,7 @@ extension AppModel {
                     visionResidencyPolicy: runtimeOptions.visionResidencyPolicy.rawValue),
                 sampling: currentSampling())
             storedConversationID = meta.id
+            chatEpochs[meta.id, default: []].insert(conversation.epoch)
             history.selection = meta.id
             persistSettings()
             await refreshHistory()
@@ -766,6 +767,8 @@ extension AppModel {
             boundaryNeedsReplay: document.meta.boundary.needsReplay)
         storedConversationID = document.id
         serviceEpoch = epoch
+        chatEpochs[document.id, default: []].insert(epoch)
+        refreshChatSlots()
         quarantinedPersistenceLineages.removeAll()
         // The live fields are left exactly as they are. They were seeded here
         // with the restored conversation's newest pair back when a reopen
@@ -1010,6 +1013,11 @@ extension AppModel {
             }
             do {
                 try await store.delete(id: id)
+                if let epochs = chatEpochs.removeValue(forKey: id) {
+                    // Not awaited: behind a model load the answer takes as long
+                    // as the load, and the row would stay until then.
+                    changeChatSlots { await $0.forgetConversations(epochs: epochs) }
+                }
                 guard isCurrentConversationBinding(generation: generation, store: store) else {
                     return
                 }

@@ -10,6 +10,11 @@ enum ServerLog {
         write("request \(id) prepared prompt=\(count)")
     }
 
+    /// Callers pass counts, sizes, seconds and reason codes only.
+    static func ssdPromptCache(_ event: String) {
+        write("prompt ssd cache \(event)")
+    }
+
     static func queued(id: String) {
         write("request \(id) queued")
     }

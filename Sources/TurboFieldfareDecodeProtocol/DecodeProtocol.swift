@@ -69,12 +69,16 @@ public struct DecodeLoadRequest: Codable, Sendable {
     public var maxContextTokens: Int
     public var runtimeOptions: DecodeRuntimeOptions
     public var forceLogitsHead: Bool
+    /// Recent chats to keep on SSD; nil leaves the service as it is.
+    public var chatSlotCount: Int?
     public var requestID: UUID
 
     public init(modelPath: String, maxContextTokens: Int,
                 runtimeOptions: DecodeRuntimeOptions = DecodeRuntimeOptions(),
                 forceLogitsHead: Bool = false,
+                chatSlotCount: Int? = nil,
                 requestID: UUID = UUID()) {
+        self.chatSlotCount = chatSlotCount
         self.modelPath = modelPath
         self.maxContextTokens = maxContextTokens
         self.runtimeOptions = runtimeOptions
@@ -163,9 +167,12 @@ public struct DecodeReplayImage: Codable, Sendable, Equatable {
     public var tokenCount: Int
     public var path: String
     public var expectedDigest: String
+    /// Digest of the attached file, matched against a chat saved on SSD.
+    public var sourceDigest: String?
 
     public init(tokenLowerBound: Int, tokenCount: Int,
-                path: String, expectedDigest: String) {
+                path: String, expectedDigest: String, sourceDigest: String? = nil) {
+        self.sourceDigest = sourceDigest
         self.tokenLowerBound = tokenLowerBound
         self.tokenCount = tokenCount
         self.path = path
@@ -211,11 +218,46 @@ public struct DecodeRestoreConversationRequest: Codable, Sendable, Equatable {
     }
 }
 
+/// Changes the recent chats kept on SSD. Answered with `chatSlots`.
+public struct DecodeChatSlotsRequest: Codable, Sendable, Equatable {
+    /// Nil leaves the count as it is; zero turns the slots off.
+    public var count: Int?
+    public var clear: Bool
+    /// Epochs of deleted chats: dropped now and never saved again.
+    public var forget: [UUID]
+    public var requestID: UUID
+
+    public init(count: Int? = nil, clear: Bool = false, forget: [UUID] = [],
+                requestID: UUID = UUID()) {
+        self.count = count
+        self.clear = clear
+        self.forget = forget
+        self.requestID = requestID
+    }
+}
+
+public struct DecodeChatSlotsStatus: Codable, Sendable, Equatable {
+    public var chats: Int
+    public var limit: Int
+    public var bytes: Int
+    public var restores: Int
+    public var problem: String?
+
+    public init(chats: Int, limit: Int, bytes: Int, restores: Int, problem: String?) {
+        self.chats = chats
+        self.limit = limit
+        self.bytes = bytes
+        self.restores = restores
+        self.problem = problem
+    }
+}
+
 public enum DecodeServiceCommand: Codable, Sendable {
     case load(DecodeLoadRequest)
     case generate(DecodeGenerationRequest)
     case resetConversation(DecodeResetConversationRequest)
     case restoreConversation(DecodeRestoreConversationRequest)
+    case chatSlots(DecodeChatSlotsRequest)
     case cancel
     case unload(UUID)
     case shutdown
@@ -240,6 +282,7 @@ public enum DecodeServiceEventKind: String, Codable, Sendable {
     /// A stored conversation's token IDs are back in the KV and its epoch is
     /// open. `conversationTokenCount` says how many tokens were replayed.
     case conversationRestored
+    case chatSlots
     case unloaded
 }
 
@@ -339,6 +382,9 @@ public struct DecodeServiceEvent: Codable, Sendable {
     public var boundaryNeedsReplay: Bool?
     public var prefill: DecodePrefillDiagnostics?
     public var runner: DecodeRunnerDiagnostics?
+    /// Set on the events that can change it: reset, restore, unload, load and
+    /// the answer to a `chatSlots` command.
+    public var chatSlots: DecodeChatSlotsStatus?
 
     public init(kind: DecodeServiceEventKind, generationID: UUID,
                 sequence: UInt64 = 0, textDelta: String = "",
@@ -359,7 +405,9 @@ public struct DecodeServiceEvent: Codable, Sendable {
                 boundaryTokenIDs: [Int32]? = nil,
                 boundaryNeedsReplay: Bool? = nil,
                 prefill: DecodePrefillDiagnostics? = nil,
-                runner: DecodeRunnerDiagnostics? = nil) {
+                runner: DecodeRunnerDiagnostics? = nil,
+                chatSlots: DecodeChatSlotsStatus? = nil) {
+        self.chatSlots = chatSlots
         self.kind = kind
         self.generationID = generationID
         self.sequence = sequence

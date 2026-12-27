@@ -207,6 +207,12 @@ sidebar. Every launch opens an empty chat. Only one conversation's model context
 Browsing other chats keeps that cache intact; continuing another chat replaces
 it. **New Chat** starts fresh.
 
+While the app is open, it keeps the cache of recent chats on SSD, so going back
+to one does not process it again. Use **Settings → Keep Recent Chats on SSD** to
+choose 2, 4 or 8 chats (4 by default, up to 4 GB), turn it off, or clear it. The
+app deletes these caches when it quits or the model is unloaded, and stops saving
+when the disk has less than about 11 GB free. Your chat history is not affected.
+
 Settings and chats live in `~/Library/Application Support/TurboFieldfare/`
 (`mac-app-settings.json` and `conversations/`). A standalone app also uses
 this folder for new model downloads by default. Moving the app does not move
@@ -330,7 +336,7 @@ swift build -c release --product TurboFieldfareServer
 ```
 
 It listens on `http://127.0.0.1:8080/v1` and supports Chat Completions,
-streaming, function tools, and single-prefix prompt reuse. The client must
+streaming, function tools, and prompt reuse, optionally kept on SSD. The client must
 authorize and run every tool call. Keep the server on loopback; it has no
 remote authentication or TLS.
 

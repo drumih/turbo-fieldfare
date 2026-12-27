@@ -27,6 +27,8 @@ public enum AccessibilityID: String, CaseIterable, Sendable {
     case settingsTextSizeLarger = "settings.textSize.larger"
     case settingsTextSizeExtraLarge = "settings.textSize.extraLarge"
     case settingsTextSizeLargest = "settings.textSize.largest"
+    case settingsChatSlots = "settings.chatSlots"
+    case settingsChatSlotsClear = "settings.chatSlots.clear"
 
     public static func textSizeOption(_ size: AppTextSize) -> AccessibilityID {
         switch size {

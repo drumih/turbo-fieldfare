@@ -77,7 +77,9 @@ Expert prefetch, and RDADVISE. Prefetch defaults off; CLI/server support
 The defaults are temperature `0.2`, Top-K `64`, and Top-P `0.95`.
 The app saves conversation history locally and retains one live FP16 KV lineage.
 Browsing the sidebar preserves that lineage; continuing another saved chat
-replays its recorded tokens and replaces it. See
+replaces it. While the app is open, **Settings > Keep Recent Chats on SSD** (Off,
+2, 4 or 8 chats; default 4) keeps the replaced lineage on SSD and reads it back;
+without a saved copy the chat's recorded tokens are replayed. See
 [Conversation history](README.md#conversation-history) for an overview.
 The HUD shows generation rate, context use, decode-service memory, and,
 on hover, cached-token reuse; Last run also shows time to first token and I/O.

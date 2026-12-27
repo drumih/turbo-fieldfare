@@ -31,6 +31,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
     var visionResidencyPolicy: VisionResidencyPolicy = .onDemand
     var rdadvisePolicy: AppRDAdvicePolicy = .off
     var loadModelOnLaunch: Bool = false
+    /// Recent chats kept on SSD while the app is open; zero is off.
+    var chatSlots: Int = AppChatSlotOption.defaultCount
 
     private enum CodingKeys: String, CodingKey {
         case version
@@ -53,6 +55,7 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         case visionResidencyPolicy
         case rdadvisePolicy
         case loadModelOnLaunch
+        case chatSlots
     }
 
     init(version: Int = currentVersion,
@@ -74,7 +77,8 @@ struct MacAppSettings: Codable, Equatable, Sendable {
          inspectorVisible: Bool = true,
          visionResidencyPolicy: VisionResidencyPolicy = .onDemand,
          rdadvisePolicy: AppRDAdvicePolicy = .off,
-         loadModelOnLaunch: Bool = false) {
+         loadModelOnLaunch: Bool = false,
+         chatSlots: Int = AppChatSlotOption.defaultCount) {
         self.version = version
         self.selectedModelPath = selectedModelPath
         self.migratedHistorySources = migratedHistorySources
@@ -95,6 +99,7 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         self.visionResidencyPolicy = visionResidencyPolicy
         self.rdadvisePolicy = rdadvisePolicy
         self.loadModelOnLaunch = loadModelOnLaunch
+        self.chatSlots = chatSlots
     }
 
     init(from decoder: Decoder) throws {
@@ -148,6 +153,9 @@ struct MacAppSettings: Codable, Equatable, Sendable {
         loadModelOnLaunch = try container.decodeIfPresent(
             Bool.self,
             forKey: .loadModelOnLaunch) ?? false
+        chatSlots = try container.decodeIfPresent(
+            Int.self,
+            forKey: .chatSlots) ?? AppChatSlotOption.defaultCount
     }
 
     /// Schema routing happens before decoding; value validation never replaces a damaged file.
@@ -157,6 +165,7 @@ struct MacAppSettings: Codable, Equatable, Sendable {
             && AppRuntimeOptions.allowedSlotCounts.contains(expertCacheSlots)
             && temperature.isFinite && (0...2).contains(temperature)
             && (1...256).contains(topK)
+            && AppChatSlotOption.allowedCounts.contains(chatSlots)
             && topP.isFinite && (0.01...1).contains(topP)
     }
 }

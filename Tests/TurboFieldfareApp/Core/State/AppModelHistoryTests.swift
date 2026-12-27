@@ -262,6 +262,133 @@ import TurboFieldfare
         #expect(try Data(contentsOf: otherURL) == otherBytes)
     }
 
+    /// A chat can be saved on SSD under every epoch it was open under, so
+    /// deleting it has to name all of them, and only its own.
+    @MainActor
+    @Test func deletingAChatForgetsEveryCopySavedForIt() async throws {
+        let client = FakeInferenceClient(eventDelay: .milliseconds(1))
+        let (model, root) = try await readyModel(client)
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.promptText = "A"
+        model.send()
+        try await finish(model)
+        let first = try #require(model.storedConversationID)
+        let firstEpoch = model.conversation.epoch
+        model.newChat()
+        model.promptText = "B"
+        model.send()
+        try await finish(model)
+        let otherEpoch = model.conversation.epoch
+        model.openConversation(id: first)
+        try await waitUntil { await model.screen.document?.id == first }
+        model.promptText = "A again"
+        model.send()
+        try await finish(model)
+        let reopenedEpoch = model.conversation.epoch
+        #expect(Set([firstEpoch, otherEpoch, reopenedEpoch]).count == 3)
+
+        // The row used to stay until the service answered, for up to a minute
+        // while a model was loading.
+        client.holdForget(true)
+        model.deleteConversation(id: first)
+        await model.conversationDeletionTask?.value
+        #expect(model.history.entry(first) == nil)
+        #expect(client.forgottenEpochs.isEmpty)
+        client.holdForget(false)
+        await model.chatSlotTask?.value
+        #expect(client.forgottenEpochs == [firstEpoch, reopenedEpoch])
+        #expect(model.chatEpochs[first] == nil)
+    }
+
+    /// The service saves the outgoing chat before a replay can fail.
+    @MainActor
+    @Test func aFailedReplayStillRefreshesTheSavedFigure() async throws {
+        let client = FakeInferenceClient(eventDelay: .milliseconds(1))
+        let (model, root) = try await readyModel(client)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for label in ["A", "B"] {
+            model.newChat()
+            model.promptText = label
+            model.send()
+            try await finish(model)
+        }
+        let first = try #require(model.history.entries.map(\.id).first { $0 != model.storedConversationID })
+        model.openConversation(id: first)
+        try await waitUntil { await model.screen.document?.id == first }
+        client.setSavedChats(1, bytes: 300)
+        client.failNextRestore(with: .conversationRestoreFailed("test"))
+        model.promptText = "again"
+        model.send()
+        try await waitUntil { await !model.isTurnInFlight }
+        #expect(client.restoredLineages.isEmpty)
+        #expect(model.chatSlotStatus.chats == 1)
+    }
+
+    /// Without this the service keeps its own default, which is off.
+    @MainActor
+    @Test func aLoadSendsTheSavedCountAndTheControlsWaitForIt() async throws {
+        let directory = try makeCompleteModelInstall("chat-slots-load")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let client = FakeInferenceClient(eventDelay: .milliseconds(50))
+        let model = AppModel(modelDirectory: directory, client: client)
+        client.setSavedChats(1, bytes: 300)
+        model.loadModel()
+        #expect(!model.canChangeChatSlots)
+        model.setChatSlotCount(8)
+        model.clearChatSlots()
+        #expect(model.chatSlotCount == AppChatSlotOption.defaultCount)
+        try await waitUntil { await model.loadState.isReady }
+        #expect(client.chatSlotCounts == [AppChatSlotOption.defaultCount])
+        #expect(model.chatSlotStatus.chats == 1)
+        #expect(model.canClearChatSlots)
+    }
+
+    @MainActor
+    @Test func theSlotControlsAreRefusedDuringAnAnswer() async throws {
+        let client = FakeInferenceClient(eventDelay: .milliseconds(40))
+        let (model, root) = try await readyModel(client)
+        defer { try? FileManager.default.removeItem(at: root) }
+        model.promptText = "A"
+        model.send()
+        #expect(!model.canChangeChatSlots)
+        model.setChatSlotCount(0)
+        #expect(model.chatSlotCount == AppChatSlotOption.defaultCount)
+        try await finish(model)
+        #expect(model.canChangeChatSlots)
+        model.setChatSlotCount(0)
+        await model.chatSlotTask?.value
+        #expect(client.chatSlotCounts == [0])
+        // And the next launch starts from it.
+        let relaunched = AppModel(
+            modelDirectory: root.appendingPathComponent("gemma4.gturbo"), appDataDirectory: root,
+            client: FakeInferenceClient(), settingsPersistenceEnabled: true)
+        #expect(relaunched.chatSlotCount == 0)
+    }
+
+    @MainActor
+    @Test func theChatSlotSettingAppliesAtOncePersistsAndCanBeCleared() async throws {
+        let client = FakeInferenceClient(eventDelay: .milliseconds(1))
+        let (model, root) = try await readyModel(client)
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(model.chatSlotCount == AppChatSlotOption.defaultCount)
+        client.setSavedChats(2, bytes: 700)
+        model.setChatSlotCount(2)
+        model.setChatSlotCount(8)
+        await model.chatSlotTask?.value
+        #expect(client.chatSlotCounts == [2, 8])
+        #expect(model.chatSlotStatus == AppChatSlotStatus(chats: 2, limit: 8, bytes: 700))
+        #expect(try MacAppSettingsFileStore.load(
+            at: root.appendingPathComponent(MacAppSettings.fileName))?.chatSlots == 8)
+        model.setChatSlotCount(3)
+        #expect(model.chatSlotCount == 8)
+
+        #expect(model.canClearChatSlots)
+        model.clearChatSlots()
+        await model.chatSlotTask?.value
+        #expect(model.chatSlotStatus.chats == 0)
+        #expect(!model.canClearChatSlots)
+    }
+
     @MainActor
     @Test func adversarialReadCannotResetEditsMadeBeforeItCompletes() async throws {
         let client = FakeInferenceClient(eventDelay: .milliseconds(1))
@@ -2339,6 +2466,7 @@ import TurboFieldfare
         let bytesBefore = try Data(contentsOf: await store.transcriptURL(for: id))
         model.newChat()
         model.openConversation(id: id)
+        try await waitUntil { await model.screen.document?.id == id }
         try await Task.sleep(for: .milliseconds(100))
         #expect(client.restoredLineages.isEmpty, "a chat that cannot fit was replayed")
         #expect(model.openedConversationState == .needsContext(required: required))

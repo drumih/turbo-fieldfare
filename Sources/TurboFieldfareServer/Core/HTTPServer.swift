@@ -21,6 +21,7 @@ public actor TurboFieldfareHTTPServer {
     private let coordinator: ServerCoordinator
     private let heartbeatInterval: TimeAmount
     private let visionCapability: String
+    private let promptSSDCacheStatus: @Sendable () -> ServerSSDPromptCacheStatus?
     private let attachmentRoot: URL
     private let idleTimeout: TimeAmount
     private let childChannels = ChildChannelRegistry()
@@ -33,6 +34,7 @@ public actor TurboFieldfareHTTPServer {
                 heartbeatInterval: TimeAmount = .seconds(5),
                 visionCapability: String = "missing",
                 attachmentRoot: URL = ServerAttachmentDirectory.root,
+                promptSSDCacheStatus: @escaping @Sendable () -> ServerSSDPromptCacheStatus? = { nil },
                 idleTimeout: TimeAmount = TurboFieldfareHTTPServer.idleTimeout,
                 group: MultiThreadedEventLoopGroup = .init(numberOfThreads: 1)) {
         self.group = group
@@ -41,6 +43,7 @@ public actor TurboFieldfareHTTPServer {
         self.coordinator = ServerCoordinator(queueLimit: queueLimit)
         self.heartbeatInterval = heartbeatInterval
         self.visionCapability = visionCapability
+        self.promptSSDCacheStatus = promptSSDCacheStatus
         self.attachmentRoot = attachmentRoot
         self.idleTimeout = idleTimeout
         ServerAttachmentDirectory.sweepAbandoned(in: attachmentRoot)
@@ -53,6 +56,7 @@ public actor TurboFieldfareHTTPServer {
         let heartbeatInterval = self.heartbeatInterval
         let childChannels = self.childChannels
         let visionCapability = self.visionCapability
+        let promptSSDCacheStatus = self.promptSSDCacheStatus
         let attachmentRoot = self.attachmentRoot
         let idleTimeout = self.idleTimeout
         let bootstrap = ServerBootstrap(group: group)
@@ -78,6 +82,7 @@ public actor TurboFieldfareHTTPServer {
                         coordinator: coordinator,
                         heartbeatInterval: heartbeatInterval,
                         visionCapability: visionCapability,
+                        promptSSDCacheStatus: promptSSDCacheStatus,
                         attachmentRoot: attachmentRoot,
                         childChannels: childChannels))
                 }
@@ -149,6 +154,7 @@ private final class ServerHTTPHandler: ChannelInboundHandler, @unchecked Sendabl
     private let heartbeatInterval: TimeAmount
     private let childChannels: ChildChannelRegistry
     private let visionCapability: String
+    private let promptSSDCacheStatus: @Sendable () -> ServerSSDPromptCacheStatus?
     private let attachmentRoot: URL
     private var bodyParser: StreamingChatRequestBody?
     private var bodyError: (any Error)?
@@ -168,6 +174,7 @@ private final class ServerHTTPHandler: ChannelInboundHandler, @unchecked Sendabl
          coordinator: ServerCoordinator,
          heartbeatInterval: TimeAmount,
          visionCapability: String,
+         promptSSDCacheStatus: @escaping @Sendable () -> ServerSSDPromptCacheStatus?,
          attachmentRoot: URL,
          childChannels: ChildChannelRegistry) {
         self.modelID = modelID
@@ -175,6 +182,7 @@ private final class ServerHTTPHandler: ChannelInboundHandler, @unchecked Sendabl
         self.coordinator = coordinator
         self.heartbeatInterval = heartbeatInterval
         self.visionCapability = visionCapability
+        self.promptSSDCacheStatus = promptSSDCacheStatus
         self.attachmentRoot = attachmentRoot
         self.childChannels = childChannels
     }
@@ -297,10 +305,10 @@ private final class ServerHTTPHandler: ChannelInboundHandler, @unchecked Sendabl
                                   omittingEmptySubsequences: false).first.map(String.init) ?? head.uri
         switch (head.method, path) {
         case (.GET, "/health"):
-            writeJSON(context, status: .ok, object: [
-                "status": "ok",
-                "vision": visionCapability,
-            ])
+            writeCodable(context, status: .ok, HealthResponse(
+                status: "ok",
+                vision: visionCapability,
+                promptSSDCache: promptSSDCacheStatus()))
         case (.GET, "/v1/models"):
             let response = OpenAIModelList(
                 object: "list",
@@ -929,5 +937,17 @@ private final class StreamState: @unchecked Sendable {
             defer { toolIndex += 1 }
             return toolIndex
         }
+    }
+}
+
+private struct HealthResponse: Encodable {
+    let status: String
+    let vision: String
+    /// Absent unless the cache was turned on.
+    let promptSSDCache: ServerSSDPromptCacheStatus?
+
+    enum CodingKeys: String, CodingKey {
+        case status, vision
+        case promptSSDCache = "prompt_ssd_cache"
     }
 }

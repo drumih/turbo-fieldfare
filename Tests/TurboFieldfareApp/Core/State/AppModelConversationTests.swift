@@ -9,7 +9,7 @@ import Testing
 @Suite struct AppModelConversationTests {
     @MainActor
     private func readyModel(_ client: FakeInferenceClient) async throws -> AppModel {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(modelDirectory: directory, client: client)
         model.modelPathText = directory.path
         try await client.ensureLoaded(
@@ -29,7 +29,7 @@ import Testing
     @MainActor
     @Test func afreshModelStartsOnTurnZeroOfItsOwnConversation() throws {
         let model = AppModel()
-        model.modelPathText = FileManager.default.temporaryDirectory.path
+        model.modelPathText = TestModelDirectory.empty.path
         model.promptText = "hello"
         #expect(model.conversation.isEmpty)
         #expect(model.conversation.committedTurns == 0)
@@ -121,7 +121,7 @@ import Testing
         let before = model.conversation.epoch
 
         model.applyLoadState(.ready(
-            modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1))
+            modelDirectory: TestModelDirectory.empty, loadSeconds: 1))
 
         #expect(model.conversation.committedTurns == 0)
         #expect(model.conversation.turns.isEmpty)
@@ -183,9 +183,9 @@ import Testing
         // A load rebuilds the runner and the KV. Resuming onto it would resume
         // onto a cache that no longer holds the conversation.
         model.loadState = .ready(
-            modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1)
+            modelDirectory: TestModelDirectory.empty, loadSeconds: 1)
         model.applyLoadState(.ready(
-            modelDirectory: FileManager.default.temporaryDirectory, loadSeconds: 1))
+            modelDirectory: TestModelDirectory.empty, loadSeconds: 1))
 
         model.promptText = "two"
         model.send()

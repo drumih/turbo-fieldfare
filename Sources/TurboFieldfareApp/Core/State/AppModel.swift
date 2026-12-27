@@ -107,6 +107,12 @@ public final class AppModel {
     /// Whether launching the app should load the model straight away. Off by
     /// default, because loading takes minutes and holds gigabytes.
     public private(set) var loadModelOnLaunch: Bool = false
+    public private(set) var chatSlotCount: Int
+    public private(set) var chatSlotStatus = AppChatSlotStatus()
+    private(set) var chatSlotTask: Task<Void, Never>?
+    /// Every epoch a stored conversation has been open under in this session, so
+    /// deleting it can also delete what was saved for it on SSD.
+    var chatEpochs: [UUID: Set<UUID>] = [:]
     public var diagnostics: AppDiagnostics?
     public var error: AppInferenceError?
     public var installState: AppModelInstallState = .idle
@@ -310,6 +316,7 @@ public final class AppModel {
         self.isSidebarVisible = settings.sidebarVisible
         self.isInspectorVisible = settings.inspectorVisible
         self.loadModelOnLaunch = settings.loadModelOnLaunch
+        self.chatSlotCount = settings.chatSlots
         self.installationStatus = AppModelInstallationProbe.status(at: directory)
         self.visionInstallationStatus = AppVisionPackInstallationProbe.status(at: directory)
         self.client = client
@@ -1162,6 +1169,42 @@ public final class AppModel {
         persistSettings()
     }
 
+    /// Applies at once, without reloading the model.
+    public func setChatSlotCount(_ count: Int) {
+        guard canChangeChatSlots, chatSlotCount != count,
+              AppChatSlotOption.allowedCounts.contains(count) else { return }
+        chatSlotCount = count
+        persistSettings()
+        changeChatSlots { await $0.setChatSlotCount(count) }
+    }
+
+    public func clearChatSlots() {
+        guard canClearChatSlots else { return }
+        changeChatSlots { await $0.clearChatSlots() }
+    }
+
+    public var canChangeChatSlots: Bool { !isTurnInFlight && !loadState.isLoading }
+
+    public var canClearChatSlots: Bool { canChangeChatSlots && chatSlotStatus.chats > 0 }
+
+    func changeChatSlots(
+        _ change: @escaping @Sendable (any AppChatSlotClient) async -> Void
+    ) {
+        guard let slots = client as? any AppChatSlotClient else { return }
+        // One after another, so the last choice is the one that stays.
+        let previous = chatSlotTask
+        chatSlotTask = Task { [weak self] in
+            await previous?.value
+            await change(slots)
+            self?.refreshChatSlots()
+        }
+    }
+
+    func refreshChatSlots() {
+        guard let slots = client as? any AppChatSlotClient else { return }
+        chatSlotStatus = slots.chatSlotStatus
+    }
+
     /// Starts the launch load if it is switched on and the model can be loaded.
     /// Called once, when the window first appears; a model that is missing,
     /// already loading, or busy with a companion operation is left alone.
@@ -1463,6 +1506,8 @@ public final class AppModel {
         let options = runtimeKey.options(prefillEnabled: runtimeOptions.prefillEnabled,
                                         prefillChunkTokens: runtimeOptions.prefillChunkTokens)
         let pendingUnload = unloadTask
+        let slotClient = client as? any AppChatSlotClient
+        let slotCount = chatSlotCount
         loadGeneration &+= 1
         let generation = loadGeneration
         pendingExplicitLoadRuntimeKey = runtimeKey
@@ -1473,6 +1518,7 @@ public final class AppModel {
         loadTask = Task.detached { [weak self, lifecycle, pendingUnload] in
             do {
                 await pendingUnload?.value
+                await slotClient?.setChatSlotCount(slotCount)
                 try Task.checkCancellation()
                 try await lifecycle.ensureLoaded(modelDirectory: directory,
                                                  maxContextTokens: maxContext,
@@ -1526,6 +1572,7 @@ public final class AppModel {
     /// it: every production transition to `.notLoaded` assigns `loadState`
     /// directly. Calling this from those sites is what actually runs it.
     private func endConversationForReleasedKV() {
+        refreshChatSlots()
         serviceEpoch = nil
         presentStoredConversationAfterReleasedKV()
     }
@@ -2231,7 +2278,8 @@ public final class AppModel {
             inspectorVisible: isInspectorVisible,
             visionResidencyPolicy: runtimeOptions.visionResidencyPolicy,
             rdadvisePolicy: runtimeOptions.rdadvisePolicy,
-            loadModelOnLaunch: loadModelOnLaunch)
+            loadModelOnLaunch: loadModelOnLaunch,
+            chatSlots: chatSlotCount)
     }
 
     func persistSettings() {
@@ -2285,6 +2333,7 @@ public final class AppModel {
             return
         }
         loadState = state
+        refreshChatSlots()
         // An outcome closes the load. Phases emitted before it but delivered
         // after it must not reopen one that has already finished: `.failed` is
         // raised here at sequence 0, so it never advanced the counter, and a
@@ -2517,6 +2566,7 @@ public final class AppModel {
         guard let lifecycle = client as? AppModelLifecycleClient else { return }
         try await lifecycle.resetConversation(epoch: conversation.epoch)
         serviceEpoch = conversation.epoch
+        refreshChatSlots()
     }
 
     // MARK: - The send path
@@ -2752,6 +2802,8 @@ public final class AppModel {
         // moment rather than from whenever the first progress event lands.
         livePrefillTotal = history.entry(id)?.kvTokens ?? 0
         let outcome = await replayOutcome(id: id)
+        // A replay that fails has still saved the chat it replaced.
+        refreshChatSlots()
         // Back out of the prefill phase the send put the window into, or the
         // gauge keeps claiming a replay that has already finished.
         phase = .idle
@@ -3002,6 +3054,7 @@ public final class AppModel {
         liveResidentBytes = nil
         loadState = .failed(appError)
         serviceEpoch = nil
+        refreshChatSlots()
     }
 
     private func finishStreamFailure(_ appError: AppInferenceError, generation: Int) {

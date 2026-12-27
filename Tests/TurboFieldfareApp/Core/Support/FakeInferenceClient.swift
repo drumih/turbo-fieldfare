@@ -5,7 +5,7 @@ import TurboFieldfareDecodeProtocol
 
 @testable import TurboFieldfareAppCore
 
-final class FakeInferenceClient: AppModelLifecycleClient, Sendable {
+final class FakeInferenceClient: AppModelLifecycleClient, AppChatSlotClient, Sendable {
     private struct State: Sendable {
         var loadedKey: AppLoadedRuntimeKey?
         var conversationEpochs: [UUID] = []
@@ -22,6 +22,10 @@ final class FakeInferenceClient: AppModelLifecycleClient, Sendable {
         /// every turn was admitted, so a stale epoch or a skipped position read
         /// exactly like a correct one.
         var gate = DecodeConversationGate()
+        var chatSlots = AppChatSlotStatus()
+        var chatSlotCounts: [Int] = []
+        var forgottenEpochs: Set<UUID> = []
+        var holdsForget = false
         /// Every turn the gate refused, in order. A correct app produces none.
         var gateRejections: [DecodeConversationGate.Rejection] = []
         /// How many placeholder tokens one attached image contributes to a
@@ -46,6 +50,37 @@ final class FakeInferenceClient: AppModelLifecycleClient, Sendable {
          cancelSemantics: CancelSemantics = .hardAbort) {
         self.eventDelay = eventDelay
         self.cancelSemantics = cancelSemantics
+    }
+
+    var chatSlotStatus: AppChatSlotStatus { state.value.withLock { $0.chatSlots } }
+    var chatSlotCounts: [Int] { state.value.withLock { $0.chatSlotCounts } }
+    var forgottenEpochs: Set<UUID> { state.value.withLock { $0.forgottenEpochs } }
+
+    /// What the next status the app reads will say.
+    func setSavedChats(_ count: Int, bytes: Int) {
+        state.value.withLock {
+            $0.chatSlots.chats = count
+            $0.chatSlots.bytes = bytes
+        }
+    }
+
+    func setChatSlotCount(_ count: Int) async {
+        state.value.withLock {
+            $0.chatSlotCounts.append(count)
+            $0.chatSlots.limit = count
+        }
+    }
+
+    func clearChatSlots() async { setSavedChats(0, bytes: 0) }
+
+    /// Makes forgetting wait, as it does behind a model load.
+    func holdForget(_ held: Bool) { state.value.withLock { $0.holdsForget = held } }
+
+    func forgetConversations(epochs: Set<UUID>) async {
+        while state.value.withLock({ $0.holdsForget }), !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        state.value.withLock { $0.forgottenEpochs.formUnion(epochs) }
     }
 
     func failNextReset(with error: AppInferenceError) {

@@ -87,7 +87,7 @@ import Testing
     @MainActor
     @Test func newChatIsRefusedWhileRunningAndBeforeAModelExists() async throws {
         let client = FakeInferenceClient(eventDelay: .milliseconds(20))
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestModelDirectory.empty
         let model = AppModel(modelDirectory: directory, client: client)
         model.modelPathText = directory.path
 

@@ -117,7 +117,8 @@ public struct ConversationDocument: Sendable {
                     tokenLowerBound: span,
                     tokenCount: image.softTokens,
                     fileURL: directory.appendingPathComponent(image.pixelsFile),
-                    expectedDigest: image.modelInputDigest))
+                    expectedDigest: image.modelInputDigest,
+                    sourceDigest: image.sourceDigest))
             }
             tokenIDs += tokens
             if turn.role == .user { committedTurns += 1 }

@@ -461,7 +461,7 @@ covers the Mac app at 8K and CLI stress at 64K. Audio input, video input,
 training, fine-tuning, server batching, remote serving, and general model
 support are outside the current scope. The optional HTTP server is loopback-only, owns one
 warm model, serializes generation, and retains one verified conversational KV
-prefix by default. It retains only that prefix. See the
+prefix in memory. It can also keep prompts on SSD, which is off by default. See the
 [local server guide](OPENAI_SERVER.md).
 
 TurboFieldfare is a research system. The Mac app exposes a small set of typed
@@ -477,7 +477,12 @@ turns prefill only new text and images. An epoch and turn index keep the app and
 decode service in sync. The app rejects turns that exceed the context window
 instead of trimming history. **New Chat** clears the transcript, KV cache, and
 images; reload and unload keep the transcript but start fresh model context.
-Conversations are not saved.
+
+The transcript and its tokens are saved with the chat history. Continuing another
+chat normally processes its tokens again. While the app is open, the KV cache of
+recent chats is also kept on SSD, in files without a name that macOS frees when
+the decode service exits. A saved cache is used only when every token and image
+matches; otherwise the chat is processed as before.
 
 ## Read next
 

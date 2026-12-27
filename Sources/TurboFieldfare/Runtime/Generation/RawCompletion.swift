@@ -285,6 +285,25 @@ extension GenerationConfig {
 
 }
 
+/// Prefill `promptIds` with no decode after it, for a caller that wants the KV
+/// it leaves. Same path as a completion, so the chunks are planned the same way.
+public func runRawPromptPrefill(producer: any LogitProducer,
+                                promptIds: [Int32],
+                                prefillConfig: PrefillRuntimeConfig,
+                                start: RawCompletionStart = .reset,
+                                scratch: RawCompletionScratch) async throws -> Double {
+    try await runRawPrefill(producer: producer,
+                            promptIds: promptIds,
+                            multimodalInput: nil,
+                            prefillConfig: prefillConfig,
+                            start: start,
+                            outputMode: .greedyIfAvailable,
+                            seedUse: .discarded,
+                            historyReserve: promptIds.count,
+                            scratch: scratch,
+                            onProgress: { _ in }).prefillSeconds
+}
+
 /// Raw-completion prefill + decode loop shared by the CLI and the Mac app.
 /// Consumes pre-encoded `promptIds` (BOS + verbatim encode upstream — no chat
 /// template). Stop handling, detokenizer flush ordering, and history append

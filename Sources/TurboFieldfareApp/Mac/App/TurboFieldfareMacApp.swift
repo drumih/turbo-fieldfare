@@ -69,12 +69,25 @@ private final class ForegroundAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         watchForPeersQuitting()
+        Self.removeLeftovers()
         NSApp.setActivationPolicy(.regular)
         if let icon = MacAppIcon.load() {
             NSApp.applicationIconImage = icon
             NSApp.dockTile.display()
         }
         NSApp.activate()
+    }
+
+    /// Off the main thread: it runs `launchctl`, and nothing waits for it.
+    private static func removeLeftovers() {
+        Task.detached(priority: .utility) {
+            let report = DecodeServiceLeftovers().sweep()
+            guard !report.isEmpty else { return }
+            let failures = report.failures.isEmpty
+                ? "" : "; failed: \(report.failures.joined(separator: ", "))"
+            FileHandle.standardError.write(Data(
+                "Removed leftovers of earlier runs: services=\(report.services) files=\(report.files)\(failures)\n".utf8))
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -239,6 +252,27 @@ struct TurboFieldfareMacApp: App {
                     Text("Off").tag(false)
                     Text("On").tag(true)
                 }
+                Divider()
+                Menu("Keep Recent Chats on SSD") {
+                    Picker("Keep Recent Chats on SSD", selection: chatSlotCountBinding) {
+                        ForEach(AppChatSlotOption.allowedCounts, id: \.self) { count in
+                            Text(ChatSlotPresentation.option(count: count)).tag(count)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .disabled(!model.canChangeChatSlots)
+                    .accessibilityIdentifier(.settingsChatSlots)
+                    if model.chatSlotCount > 0 {
+                        Text(ChatSlotPresentation.usage(model.chatSlotStatus))
+                        if let problem = ChatSlotPresentation.problem(model.chatSlotStatus) {
+                            Text(problem)
+                        }
+                        Button("Clear Saved Chats", action: model.clearChatSlots)
+                            .disabled(!model.canClearChatSlots)
+                            .accessibilityIdentifier(.settingsChatSlotsClear)
+                    }
+                }
             }
         }
     }
@@ -278,6 +312,10 @@ struct TurboFieldfareMacApp: App {
         } set: { show in
             model.setShowPromptExamples(show)
         }
+    }
+
+    private var chatSlotCountBinding: Binding<Int> {
+        Binding(get: { model.chatSlotCount }, set: { model.setChatSlotCount($0) })
     }
 
     private var loadModelOnLaunchBinding: Binding<Bool> {

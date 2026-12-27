@@ -61,6 +61,9 @@ public final class KVCacheManager {
 
     public private(set) var position: Int = 0
     public private(set) var highWaterPosition: Int = 0
+    /// Lowest position a rewind may reach. Above zero only after a prefix was
+    /// restored: its sliding rows below the window were never read back.
+    public private(set) var rewindFloor: Int = 0
 
     private static let fp16Size = 2
 
@@ -231,6 +234,20 @@ public final class KVCacheManager {
         return slack
     }
 
+    /// Records rows written past the cursor by work that failed before
+    /// `advance`. In a ring they replaced older rows, so a rewind has to be
+    /// measured from them; left out, a turn that failed in a later prefill chunk
+    /// could rewind onto rows that no longer belong to its positions.
+    public func recordUncommittedWrite(through end: Int) {
+        highWaterPosition = max(highWaterPosition, end)
+    }
+
+    public func canRewind(to newPosition: Int) -> Bool {
+        newPosition >= rewindFloor
+            && newPosition <= position
+            && highWaterPosition - newPosition <= maxRewindTokens
+    }
+
     /// Abandon the newest rows while keeping the remaining KV lineage intact.
     public func rewind(to newPosition: Int) {
         precondition(newPosition >= 0, "rewind target must be non-negative")
@@ -238,7 +255,68 @@ public final class KVCacheManager {
                      "rewind target \(newPosition) is beyond position \(position)")
         precondition(highWaterPosition - newPosition <= maxRewindTokens,
                      "rewind to \(newPosition) exceeds ring slack \(maxRewindTokens)")
+        precondition(newPosition >= rewindFloor,
+                     "rewind to \(newPosition) is below the restored prefix at \(rewindFloor)")
         position = newPosition
+    }
+
+    public var prefixGeometry: KVPrefixGeometry {
+        KVPrefixGeometry(slidingWindowTokens: slidingWindowTokens,
+                         capacityTokens: capacityTokens,
+                         strides: strides,
+                         isSliding: kinds.map { $0 == .swa })
+    }
+
+    /// Write every row the current position depends on, straight from the KV
+    /// buffers. The caller must have waited for the GPU work that produced them.
+    public func savePrefix(to file: KVPrefixSnapshotFile,
+                           deadline: ContinuousClock.Instant) throws -> KVPrefixSnapshotReceipt {
+        let layout = try KVPrefixLayout(position: position, geometry: prefixGeometry)
+        var checksums: [UInt32] = []
+        checksums.reserveCapacity(layout.regions.count)
+        for region in layout.regions {
+            let bytes = UnsafeRawBufferPointer(prefixBytes(region))
+            checksums.append(KVPrefixSnapshotFile.checksum(bytes))
+            try file.write(bytes, region: region) {
+                guard ContinuousClock.now < deadline else {
+                    throw KVPrefixSnapshotError.deadlineExceeded(written: region.fileOffset,
+                                                                 expected: layout.byteCount)
+                }
+            }
+        }
+        return KVPrefixSnapshotReceipt(layout: layout, checksums: checksums)
+    }
+
+    /// Put a saved prefix back. Any failure leaves an empty cache, never a
+    /// partly restored one: the cursor moves only after every region verified.
+    public func restorePrefix(_ receipt: KVPrefixSnapshotReceipt,
+                              from file: KVPrefixSnapshotFile,
+                              checkCancellation: () throws -> Void = {}) throws {
+        position = 0
+        highWaterPosition = 0
+        rewindFloor = 0
+        guard receipt.layout.geometry == prefixGeometry,
+              receipt.checksums.count == receipt.layout.regions.count else {
+            throw KVPrefixSnapshotError.geometryMismatch
+        }
+        for (region, expected) in zip(receipt.layout.regions, receipt.checksums) {
+            let bytes = prefixBytes(region)
+            try file.read(into: bytes, region: region, beforePiece: checkCancellation)
+            guard KVPrefixSnapshotFile.checksum(UnsafeRawBufferPointer(bytes)) == expected else {
+                throw KVPrefixSnapshotError.checksumMismatch(layer: region.layer, plane: region.plane)
+            }
+        }
+        position = receipt.layout.position
+        highWaterPosition = receipt.layout.position
+        rewindFloor = receipt.layout.position
+    }
+
+    private func prefixBytes(_ region: KVPrefixRegion) -> UnsafeMutableRawBufferPointer {
+        let buffer = region.plane == .key ? kBuffers[region.layer] : vBuffers[region.layer]
+        precondition(region.bufferOffset + region.byteCount <= buffer.length,
+                     "prefix region exceeds the KV buffer")
+        return UnsafeMutableRawBufferPointer(start: buffer.contents() + region.bufferOffset,
+                                             count: region.byteCount)
     }
 
     /// Drop all cached positions and advise the pages away.
@@ -253,6 +331,7 @@ public final class KVCacheManager {
     public func reset() {
         position = 0
         highWaterPosition = 0
+        rewindFloor = 0
         let pageSize = Int(getpagesize())
         var advised = Set<ObjectIdentifier>()
         for layer in 0..<config.numLayers {

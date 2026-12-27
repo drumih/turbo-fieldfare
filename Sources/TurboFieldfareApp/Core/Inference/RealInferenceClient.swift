@@ -57,7 +57,8 @@ final class GenerationTaskRegistry: Sendable {
 /// loop the CLI uses (`runRawCompletion`, BOS + verbatim encode, no chat
 /// template) behind the `AppInferenceClient` event stream, with an explicit
 /// load lifecycle so the resident weights stay warm across generations.
-public final class RealInferenceClient: AppModelLifecycleClient, @unchecked Sendable {
+public final class RealInferenceClient: AppModelLifecycleClient, AppChatSlotClient,
+    @unchecked Sendable {
     private let session: RealInferenceSession
     /// Bytes of image tower held mapped, readable without awaiting the session.
     public var currentVisionTowerBytes: UInt64? {
@@ -96,10 +97,26 @@ public final class RealInferenceClient: AppModelLifecycleClient, @unchecked Send
     }
 
     /// In-process, so there is no stale-epoch window to guard: the caller is
-    /// the only writer. The epoch is accepted and ignored; the decode service
-    /// holds the gate that uses it.
-    public func resetConversation(epoch: UUID) async throws {
-        await session.resetConversation()
+    /// the only writer. The epoch only names the chat for its SSD slot; the
+    /// decode service holds the gate that refuses a stale one.
+    public func resetConversation(epoch: UUID) async {
+        await session.resetConversation(epoch: epoch)
+    }
+
+    public var chatSlotStatus: AppChatSlotStatus {
+        session.chatSlotStatus.withLock { $0 }
+    }
+
+    public func setChatSlotCount(_ count: Int) async {
+        await session.setChatSlotCount(count)
+    }
+
+    public func clearChatSlots() async {
+        await session.clearChatSlots()
+    }
+
+    public func forgetConversations(epochs: Set<UUID>) async {
+        await session.forgetConversations(epochs: epochs)
     }
 
     /// Replays a stored conversation into the KV and returns the token count it
@@ -108,10 +125,9 @@ public final class RealInferenceClient: AppModelLifecycleClient, @unchecked Send
     /// `onProgress` receives the same `.prefill` events a live turn reports, so
     /// a reopen shows the progress a first turn would; the decode service
     /// forwards them and the app animates its gauge from them.
-    /// In-process, so `epoch` has no gate to open and `maxContextTokens` is
-    /// already fixed by the loaded runner; both are accepted and ignored, the
-    /// same way `resetConversation(epoch:)` treats its epoch. The decode
-    /// service holds the gate that uses them.
+    /// In-process, so `epoch` has no gate to open: it only names the chat for
+    /// its SSD slot. `maxContextTokens` is already fixed by the loaded runner
+    /// and ignored.
     public func restoreConversation(
         _ lineage: AppConversationLineage,
         epoch: UUID = UUID(),
@@ -145,6 +161,8 @@ public final class RealInferenceClient: AppModelLifecycleClient, @unchecked Send
                 },
                 uncommittedBoundary: lineage.boundaryTokenIDs,
                 boundaryNeedsReplay: lineage.boundaryNeedsReplay),
+            imageDigests: lineage.images.map(\.sourceDigest),
+            epoch: epoch,
             options: options) { progress in
                 guard case .prefill(let done, let total) = progress else { return }
                 onPrefillProgress(done, total)
@@ -229,6 +247,19 @@ struct SessionLoadKey: Equatable, Sendable {
         self.options = options
         self.forceLogitsHead = forceLogitsHead
     }
+
+    /// Prefill is chosen per request, so it never makes a loaded session stale.
+    /// `AppLoadedRuntimeKey` and the decode service leave it out as well; a
+    /// comparison that kept it refused the message with no reload on offer.
+    static func == (lhs: SessionLoadKey, rhs: SessionLoadKey) -> Bool {
+        var comparable = rhs.options
+        comparable.prefillEnabled = lhs.options.prefillEnabled
+        comparable.prefillChunkTokens = lhs.options.prefillChunkTokens
+        return lhs.directory == rhs.directory
+            && lhs.maxContext == rhs.maxContext
+            && lhs.options == comparable
+            && lhs.forceLogitsHead == rhs.forceLogitsHead
+    }
 }
 
 struct TokenizerDirectoryCache: Equatable, Sendable {
@@ -264,6 +295,14 @@ actor RealInferenceSession {
     /// The open conversation, when the app is in chat mode. Nil for the
     /// one-shot path, and dropped by any load, unload, or explicit reset.
     private var conversation: MultimodalConversation?
+    /// What the open conversation is, for its SSD slot. A nil epoch is a KV
+    /// nobody can come back to, and is never saved.
+    private var conversationEpoch: UUID?
+    private var conversationImages: [String?] = []
+    private var chatSlots: AppChatSlots?
+    private var chatSlotUpkeep: Task<Void, Never>?
+    /// Published outside the actor for the same reason `towerBytes` is.
+    nonisolated let chatSlotStatus = Mutex(AppChatSlotStatus())
     /// Bytes of image tower held mapped right now, published outside the actor
     /// so a reader does not have to await it mid-decode.
     nonisolated let towerBytes = Mutex<UInt64?>(nil)
@@ -303,13 +342,80 @@ actor RealInferenceSession {
         { [weak self] in self?.stopRequested.withLock { $0 } ?? false }
     }
 
-    func resetConversation() async {
+    func resetConversation(epoch: UUID? = nil) async {
+        await endConversation()
+        conversationEpoch = epoch
+    }
+
+    /// Drops the KV, saving the chat it held to an SSD slot first when slots are
+    /// on. `needed` is the slot about to be restored, which the save must not
+    /// overwrite.
+    private func endConversation(protecting needed: Int? = nil) async {
         // Same hazard as `unload()`: `runner.reset()` under a live decode either
         // aborts that turn mid-stream or lets two turns drive one runner.
-        if let conversation { await conversation.invalidate() }
+        if let conversation {
+            await conversation.invalidate()
+            if let chatSlots, let runner, let conversationEpoch,
+               let tokenIDs = await conversation.savableTokenIDs,
+               // The waits above let another call replace any of these.
+               self.conversation === conversation, self.runner === runner,
+               self.chatSlots === chatSlots, self.conversationEpoch == conversationEpoch {
+                chatSlots.save(tokenIDs: tokenIDs, images: conversationImages,
+                               epoch: conversationEpoch, protecting: needed,
+                               kv: RunnerKVSlotSource(runner: runner))
+                publishChatSlots()
+            }
+        }
         conversation = nil
+        conversationEpoch = nil
+        conversationImages = []
         runner?.reset()
         conversationTokens.withLock { $0 = 0 }
+    }
+
+    // MARK: - Recent chats on SSD
+
+    func setChatSlotCount(_ count: Int) {
+        if count == 0 {
+            chatSlotUpkeep?.cancel()
+            chatSlotUpkeep = nil
+            chatSlots?.close()
+            chatSlots = nil
+        } else if let chatSlots {
+            chatSlots.setCount(count)
+        } else {
+            chatSlots = AppChatSlots(count: count)
+            chatSlotUpkeep = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(600)) } catch { return }
+                    await self?.releaseUnneededChatSlots()
+                }
+            }
+        }
+        publishChatSlots()
+    }
+
+    func clearChatSlots() {
+        chatSlots?.clear()
+        publishChatSlots()
+    }
+
+    func forgetConversations(epochs: Set<UUID>) {
+        if let conversationEpoch, epochs.contains(conversationEpoch) {
+            self.conversationEpoch = nil
+        }
+        chatSlots?.forget(epochs)
+        publishChatSlots()
+    }
+
+    private func releaseUnneededChatSlots() {
+        chatSlots?.releaseUnneeded()
+        publishChatSlots()
+    }
+
+    private func publishChatSlots() {
+        let status = chatSlots?.status ?? AppChatSlotStatus()
+        chatSlotStatus.withLock { $0 = status }
     }
 
     /// Rebuilds a stored conversation's KV and returns how many tokens it holds.
@@ -321,6 +427,8 @@ actor RealInferenceSession {
     /// what the caller hoped it would have.
     func restoreConversation(
         _ lineage: MultimodalConversationLineage,
+        imageDigests: [String?],
+        epoch: UUID,
         options: AppRuntimeOptions,
         onProgress: @escaping @Sendable (RawDecodeProgress) -> Void
     ) async throws -> Int {
@@ -338,14 +446,17 @@ actor RealInferenceSession {
            let coerced = prefillConfig.coercedForImagePrompt() {
             prefillConfig = coerced
         }
-        await resetConversation()
+        await endConversation(protecting: chatSlots?.slot(
+            tokenIDs: lineage.tokenIDs, images: imageDigests))
         let conversation = try conversationForRestore(options: options)
         do {
-            try await conversation.restore(
-                lineage: lineage,
-                prefillConfig: prefillConfig,
-                checkCancellation: { try Task.checkCancellation() },
-                onProgress: onProgress)
+            if try await !adoptSavedChat(lineage, imageDigests: imageDigests, by: conversation) {
+                try await conversation.restore(
+                    lineage: lineage,
+                    prefillConfig: prefillConfig,
+                    checkCancellation: { try Task.checkCancellation() },
+                    onProgress: onProgress)
+            }
         } catch {
             let primary = requestPrimaryError(error)
             if error is RequestCompletionFailure {
@@ -361,7 +472,10 @@ actor RealInferenceSession {
             }
             throw Self.classifiedRestoreError(error)
         }
+        conversationEpoch = epoch
+        conversationImages = imageDigests
         publishTowerBytes()
+        publishChatSlots()
         let count = await conversation.kvTokenCount
         conversationTokens.withLock { $0 = count }
         return count
@@ -374,6 +488,26 @@ actor RealInferenceSession {
             return AppInferenceError.conversationRestoreFailed("\(error)")
         }
         return error
+    }
+
+    /// False leaves an empty KV, and the caller processes the tokens instead.
+    private func adoptSavedChat(
+        _ lineage: MultimodalConversationLineage, imageDigests: [String?],
+        by conversation: MultimodalConversation
+    ) async throws -> Bool {
+        // Looked up again: the slots may have changed while the last chat ended.
+        guard let chatSlots, let runner,
+              let slot = chatSlots.slot(tokenIDs: lineage.tokenIDs, images: imageDigests),
+              try chatSlots.restore(slot, into: RunnerKVSlotSource(runner: runner))
+        else { return false }
+        do {
+            try await conversation.adoptLoadedKV(for: lineage)
+            return true
+        } catch let error as MultimodalConversationError {
+            AppChatSlots.logToStandardError("adopt failed fallback=full-prefill detail=\"\(error)\"")
+            runner.reset()
+            return false
+        }
     }
 
     private func conversationForRestore(
@@ -413,7 +547,11 @@ actor RealInferenceSession {
         if loadedKey == key, runner != nil { return }
 
         conversation = nil
+        conversationEpoch = nil
+        conversationImages = []
         conversationTokens.withLock { $0 = 0 }
+        chatSlots?.modelReleased()
+        publishChatSlots()
         runner = nil
         scratch = nil
         model = nil
@@ -541,7 +679,11 @@ actor RealInferenceSession {
         // one. `invalidate()` is what waits for that decode.
         if let conversation { await conversation.invalidate() }
         conversation = nil
+        conversationEpoch = nil
+        conversationImages = []
         conversationTokens.withLock { $0 = 0 }
+        chatSlots?.modelReleased()
+        publishChatSlots()
         visionRuntime = nil
         visionRuntimeError = nil
         model = nil
@@ -624,6 +766,8 @@ actor RealInferenceSession {
                     requested: request.maxNewTokens,
                     promptTokenCount: promptIds.count,
                     maxContext: runner.maxContext))
+            // The KV stops being the open conversation's here.
+            conversationEpoch = nil
             runner.reset()
             progress.prefillStart = Date()
 
@@ -743,6 +887,9 @@ actor RealInferenceSession {
             // cancelled: that final token is held outside the KV for the next
             // turn to replay.
             conversationTokens.withLock { $0 = turn.kvTokens }
+            if self.conversation === conversation {
+                conversationImages += request.imageAttachments.map(\.sha256)
+            }
             return TurnOutcome(
                 reason: turn.reason, prefillSeconds: turn.prefillSeconds,
                 decodeSeconds: turn.decodeSeconds, newTokens: turn.completionTokens,

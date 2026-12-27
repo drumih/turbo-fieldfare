@@ -108,8 +108,16 @@ page size reported by `vm_stat`. Missing measurements limit memory conclusions.
 ## Community results
 
 Submitted results are not a controlled hardware comparison. Prefetch is
-`false` for verified pre-feature revisions and `unknown` when unverified.
+`false` for verified pre-feature revisions and for runs that passed
+`--early-expert-read off`, and `unknown` when unverified.
 Maintainer M2/M5 results are in [Benchmarks](BENCHMARKS.md).
+
+A report is one submission issue; a result is one row in the results table. A
+Mac configuration is a distinct model, chip and memory size.
+
+| Reports | Contributors | Mac configurations | Chips | Memory | Results |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| **22** | 21 | 19 | 13 | 8–64 GB | 78 |
 
 | Source | Mac | Memory | Storage | Prefetch | Prompt / generated tokens | Decode | Measurement |
 | --- | --- | ---: | --- | --- | ---: | ---: | --- |
@@ -173,6 +181,9 @@ Maintainer M2/M5 results are in [Benchmarks](BENCHMARKS.md).
 | [nxexcelsior](https://github.com/nxexcelsior) · [issue #111](https://github.com/drumih/turbo-fieldfare/issues/111) | M5 MacBook Air | 24 GB | Internal SSD | false | 61 / 497 | 11.982 tok/s | One submitted run |
 | [nxexcelsior](https://github.com/nxexcelsior) · [issue #111](https://github.com/drumih/turbo-fieldfare/issues/111) | M5 MacBook Air | 24 GB | Internal SSD | false | 430 / 721 | 12.429 tok/s | One submitted run |
 | [nxexcelsior](https://github.com/nxexcelsior) · [issue #111](https://github.com/drumih/turbo-fieldfare/issues/111) | M5 MacBook Air | 24 GB | Internal SSD | false | 3,015 / 610 | 9.783 tok/s | One submitted run |
+| [G. Hussain Chinoy](https://github.com/ghchinoy) · [issue #204](https://github.com/drumih/turbo-fieldfare/issues/204) | M5 MacBook Pro | 32 GB | Internal SSD | false | 61 / 497 | 20.141 tok/s | One measured run after one discarded warmup |
+| [G. Hussain Chinoy](https://github.com/ghchinoy) · [issue #204](https://github.com/drumih/turbo-fieldfare/issues/204) | M5 MacBook Pro | 32 GB | Internal SSD | false | 430 / 721 | 21.252 tok/s | One measured run after one discarded warmup |
+| [G. Hussain Chinoy](https://github.com/ghchinoy) · [issue #204](https://github.com/drumih/turbo-fieldfare/issues/204) | M5 MacBook Pro | 32 GB | Internal SSD | false | 3,015 / 610 | 17.599 tok/s | One measured run after one discarded warmup |
 | [chongdlh-pixel](https://github.com/chongdlh-pixel) · [issue #170](https://github.com/drumih/turbo-fieldfare/issues/170) | M5 Pro MacBook Pro | 24 GB | Not reported | unknown | 61 / 497 | 36.2 tok/s | Median of 3 runs, default 16 expert-cache slots |
 | [chongdlh-pixel](https://github.com/chongdlh-pixel) · [issue #170](https://github.com/drumih/turbo-fieldfare/issues/170) | M5 Pro MacBook Pro | 24 GB | Not reported | unknown | 430 / 721 | 34.0 tok/s | Median of 3 runs, default 16 expert-cache slots |
 | [chongdlh-pixel](https://github.com/chongdlh-pixel) · [issue #170](https://github.com/drumih/turbo-fieldfare/issues/170) | M5 Pro MacBook Pro | 24 GB | Not reported | unknown | 3,015 / 610 | 29.5 tok/s | Median of 3 runs, default 16 expert-cache slots |
@@ -237,3 +248,12 @@ the frozen community prompts. All three measured runs ended with
 `stop=endOfTurn`; the attached outputs finish without obvious loops or
 repeated blocks. Storage, energy mode and other active workloads were not
 reported. These are individual submitted runs, not repeated-run averages.
+
+[Issue #204](https://github.com/drumih/turbo-fieldfare/issues/204) reports a
+10-core M5 MacBook Pro (Mac17,2), macOS 26.7.3 (25G342), Swift 6.3.3, and commit
+`f24e598528b19331eca79d79e7c5150832362bb7`. That revision includes speculative
+prefetch, which the submitted command turned off explicitly. It used 16
+expert-cache slots. The reported model manifest and prompt hashes match the
+pinned model and frozen prompts. All three measured runs ended with
+`stop=endOfTurn`; peak memory footprint was 2,113-2,117 MiB with zero swaps
+reported per process.

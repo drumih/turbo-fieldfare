@@ -48,9 +48,12 @@ public struct AppConversationReplayImage: Sendable, Equatable {
     public let tokenCount: Int
     public let fileURL: URL
     public let expectedDigest: String
+    /// The file the user attached, which is how a live turn knows the image.
+    public let sourceDigest: String?
 
     public init(tokenLowerBound: Int, tokenCount: Int,
-                fileURL: URL, expectedDigest: String) {
+                fileURL: URL, expectedDigest: String, sourceDigest: String? = nil) {
+        self.sourceDigest = sourceDigest
         self.tokenLowerBound = tokenLowerBound
         self.tokenCount = tokenCount
         self.fileURL = fileURL
