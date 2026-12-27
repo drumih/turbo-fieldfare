@@ -111,12 +111,20 @@ public struct AppRuntimeOptions: Equatable, Sendable {
         return "Cache \(expertCacheSlots) \(expertCachePolicy.label), \(prefill), \(prefetch), FP16 KV, RDADVISE \(rdadvisePolicy.label.lowercased()), \(verification)"
     }
 
+    public static func availableSlotCounts(on hostMemoryBytes: UInt64) -> [Int] {
+        let supported = allowedSlotCounts.filter { slots in
+            !AppContextLengthOption.available(on: hostMemoryBytes, expertCacheSlots: slots).isEmpty
+        }
+        return supported.isEmpty ? [16] : supported
+    }
+
     public static func slotsLabel(for slots: Int) -> String {
         switch slots {
         case 8: "8, -0.8 GB"
         case 16: "16, Default"
         case 24: "24, +0.8 GB"
         case 32: "32, +1.61 GB"
+        case 128: "128, +11.29 GB"
         default: "\(slots)"
         }
     }

@@ -24,6 +24,29 @@ import TurboFieldfare
             expertCacheSlots: slots) == nil)
     }
 
+    @Test func fullResidentSlotsRequire24GBFor16KAndAreRefusedOn8GB() throws {
+        let refusal8 = try #require(DecodeLoadAdmission.refusal(
+            maxContextTokens: 8_192,
+            hostMemoryBytes: eightGigabyteHost,
+            environment: [:],
+            expertCacheSlots: 128))
+        #expect(refusal8.contains("16 GB"))
+        #expect(refusal8.contains("8 GB"))
+
+        let refusal16 = try #require(DecodeLoadAdmission.refusal(
+            maxContextTokens: 16_384,
+            hostMemoryBytes: 16 << 30,
+            environment: [:],
+            expertCacheSlots: 128))
+        #expect(refusal16.contains("24 GB"))
+
+        #expect(DecodeLoadAdmission.refusal(
+            maxContextTokens: 16_384,
+            hostMemoryBytes: twentyFourGigabyteHost,
+            environment: [:],
+            expertCacheSlots: 128) == nil)
+    }
+
     private let eightGigabyteHost: UInt64 = 8_589_934_592
     private let twentyFourGigabyteHost: UInt64 = 25_769_803_776
 

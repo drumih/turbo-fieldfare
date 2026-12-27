@@ -9,7 +9,7 @@ import Foundation
 /// label, a server refusal and a CLI warning apart.
 @Suite struct ContextAdmissionTests {
 
-    @Test(arguments: [24, 32])
+    @Test(arguments: [24, 32, 128])
     func extraCacheSlotsAreChargedAtTheAdmissionBoundary(slots: Int) {
         let config = ArchConfig.gemma4_26B_A4B
         let baseline = ContextAdmission.minimumHostMemoryBytes(config: config, maxContext: 131_072)

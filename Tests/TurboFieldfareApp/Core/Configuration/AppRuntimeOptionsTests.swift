@@ -133,4 +133,11 @@ import TurboFieldfare
         }
     }
 
+    @Test func fullResidentSlotsLabelAndHostMemoryFiltering() {
+        #expect(AppRuntimeOptions.slotsLabel(for: 128) == "128, +11.29 GB")
+        #expect(!AppRuntimeOptions.availableSlotCounts(on: 8 << 30).contains(128))
+        #expect(AppRuntimeOptions.availableSlotCounts(on: 24 << 30).contains(128))
+        #expect(AppRuntimeOptions.availableSlotCounts(on: 32 << 30).contains(128))
+    }
+
 }

@@ -27,7 +27,7 @@ public enum RuntimeEarlyExpertRead: String, Codable, Sendable, CaseIterable {
 }
 
 public struct RuntimeConfiguration: Sendable, Equatable {
-    public static let allowedExpertCacheSlots = [8, 16, 24, 32]
+    public static let allowedExpertCacheSlots = [8, 16, 24, 32, 128]
     public static let allowedPrefillChunkTokens = PrefillRuntimeConfig.allowedChunkTokens
     public static let minimumExpertCacheSlotsForChunkedPrefill = 16
     /// The one rendering shared by every help text and every rejection that
